@@ -16,6 +16,10 @@ jobs:
     name: Build / ${{ matrix.platform }} / ${{ matrix.api }} / ${{ matrix.config }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_MAXSIZE: 400M
     strategy:
       fail-fast: false
       matrix:
@@ -33,6 +37,20 @@ jobs:
       - uses: ./.github/actions/setup-ci
         with:
           api: ${{ matrix.api }}
+      - name: Cache dependency sources
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/ci-deps/**/*-src
+            build/ci-deps/**/*-subbuild
+          key: deps-${{ matrix.platform }}-${{ hashFiles('cmake/Dependenc*.cmake', 'src/Extends/*/CMakeLists.txt') }}
+      - name: Cache compiler output
+        if: matrix.platform != 'windows'
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-${{ matrix.platform }}-${{ matrix.api }}-${{ matrix.config }}-${{ github.run_id }}
+          restore-keys: ccache-${{ matrix.platform }}-${{ matrix.api }}-${{ matrix.config }}-
       - name: Build the examples application
         env:
           CI_PLATFORM: ${{ matrix.platform }}
@@ -52,6 +70,10 @@ jobs:
     name: Build / ${{ matrix.platform }} / ${{ matrix.config }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_MAXSIZE: 400M
     strategy:
       fail-fast: false
       matrix:
@@ -67,6 +89,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
       - name: Use the installed Android SDK
         if: matrix.platform == 'android'
         shell: bash
@@ -75,6 +98,24 @@ jobs:
         if: matrix.platform == 'ios'
         with:
           api: metal
+      - name: Android compiler cache tool
+        if: matrix.platform == 'android'
+        shell: bash
+        run: sudo apt-get update && sudo apt-get install -y ccache
+      - name: Cache dependency sources
+        if: matrix.platform == 'ios'
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/ci-deps/**/*-src
+            build/ci-deps/**/*-subbuild
+          key: deps-ios-${{ hashFiles('cmake/Dependenc*.cmake', 'src/Extends/*/CMakeLists.txt') }}
+      - name: Cache compiler output
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-${{ matrix.platform }}-${{ matrix.config }}-${{ github.run_id }}
+          restore-keys: ccache-${{ matrix.platform }}-${{ matrix.config }}-
       - name: Build the native mobile application
         env:
           CI_PLATFORM: ${{ matrix.platform }}

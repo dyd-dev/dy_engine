@@ -105,7 +105,9 @@ class Report:
 def desktop_build(root, build, platform_name, api, config, report, env):
     options = ['cmake', '-S', str(root), '-B', str(build),
                '-DDY_BUILD_EXAMPLES=ON', '-DDY_EXTEND_MODEL=ON',
-               '-DDY_EXTEND_ADVANCED_RENDERING=ON', '-DDY_EXTEND_IMGUI=ON']
+               '-DDY_EXTEND_ADVANCED_RENDERING=ON', '-DDY_EXTEND_IMGUI=ON',
+               '-DFETCHCONTENT_BASE_DIR=' + (root / 'build' / 'ci-deps').as_posix(),
+               '-DFETCHCONTENT_UPDATES_DISCONNECTED=ON']
     if platform_name == 'windows':
         options += ['-G', 'Visual Studio 17 2022', '-A', 'x64',
                     '-DUSE_D3D12=' + ('ON' if api == 'd3d12' else 'OFF'),
@@ -167,7 +169,9 @@ def mobile_build(root, build, platform_name, config, report, env):
                            '-B', str(root / 'build' / f'ios-{sdk}-arm64-{config}'), '-G', 'Ninja',
                            '-DCMAKE_SYSTEM_NAME=iOS', '-DCMAKE_OSX_SYSROOT=' + sdk_root,
                            '-DCMAKE_OSX_ARCHITECTURES=arm64', '-DCMAKE_BUILD_TYPE=' + config,
-                           '-DCMAKE_OSX_DEPLOYMENT_TARGET=' + deployment[1].strip()], root, env=env)
+                           '-DCMAKE_OSX_DEPLOYMENT_TARGET=' + deployment[1].strip(),
+                           '-DFETCHCONTENT_BASE_DIR=' + (root / 'build' / 'ci-deps' / ('ios-' + sdk)).as_posix(),
+                           '-DFETCHCONTENT_UPDATES_DISCONNECTED=ON'], root, env=env)
         derived = build / 'DerivedData'
         report.command('ios-' + config, [tool('xcodebuild', env), '-project', str(project),
                        '-scheme', 'Examples', '-configuration', config, '-sdk', 'iphonesimulator',
@@ -315,6 +319,10 @@ def main():
     if args.platform == 'windows' and api == 'metal':
         parser.error('Metal is unavailable on Windows')
     build, env = args.build_dir.resolve(), os.environ.copy()
+    # CMake reads these at configure time, including the configures run by Gradle and Xcode.
+    if args.platform != 'windows' and shutil.which('ccache'):
+        for language in ('C', 'CXX', 'OBJCXX'):
+            env.setdefault('CMAKE_' + language + '_COMPILER_LAUNCHER', 'ccache')
     report = Report(build / 'ci-logs')
     try:
         if args.phase == 'build':

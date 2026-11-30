@@ -12,7 +12,7 @@ runs:
       shell: bash
       run: |
         sudo apt-get update
-        sudo apt-get install -y ninja-build xorg-dev pkg-config fonts-dejavu-core
+        sudo apt-get install -y ninja-build xorg-dev pkg-config fonts-dejavu-core ccache
         if [ '${{ inputs.api }}' = vulkan ]; then
           sudo apt-get install -y mesa-vulkan-drivers xvfb xauth
         fi
@@ -22,9 +22,16 @@ runs:
       run: |
         command -v cmake >/dev/null || brew install cmake
         command -v ninja >/dev/null || brew install ninja
+        command -v ccache >/dev/null || brew install ccache
         if [ '${{ inputs.api }}' = metal ] && ! xcrun -sdk macosx metal --version; then
           xcodebuild -downloadComponent metalToolchain
         fi
+    - name: Cache Linux Vulkan SDK
+      if: runner.os == 'Linux' && inputs.api == 'vulkan'
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/vulkan/1.4.341.1
+        key: vulkan-sdk-linux-1.4.341.1
     - name: Linux Vulkan SDK
       if: runner.os == 'Linux' && inputs.api == 'vulkan'
       shell: bash
@@ -41,6 +48,12 @@ runs:
         echo "VK_LAYER_PATH=$sdk/share/vulkan/explicit_layer.d" >> "$GITHUB_ENV"
         echo "LD_LIBRARY_PATH=$sdk/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
         echo "$sdk/bin" >> "$GITHUB_PATH"
+    - name: Cache Windows Vulkan SDK
+      if: runner.os == 'Windows' && (inputs.api == 'vulkan' || inputs.api == 'd3d12')
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/dy-ci-vulkan-1.4.341.1
+        key: vulkan-sdk-windows-1.4.341.1
     - name: Windows Vulkan SDK
       if: runner.os == 'Windows' && (inputs.api == 'vulkan' || inputs.api == 'd3d12')
       shell: pwsh
