@@ -304,7 +304,7 @@ cmake --build build --config Release --target DyCanvasApp
 | `USE_D3D12` | Windows: `OFF` | Windows에서 Direct3D 12 선택. Vulkan과 동시 선택 불가 |
 | `USE_METAL` | Apple: `ON` | macOS·iOS에서 자동 선택 |
 | `DY_BUILD_EXAMPLES` | `OFF` | 최상위 빌드에서 단독 예제 타깃 추가 |
-| `DY_BUILD_SHOWCASE` | `DY_BUILD_EXAMPLES` 값 | 발표용 장면과 에셋 준비, Model·AdvancedRendering 자동 활성화 |
+| `DY_BUILD_SHOWCASE` | `OFF` | 발표용 장면과 에셋 준비, Model·AdvancedRendering 자동 활성화 |
 | `DY_EXTEND_MODEL` | `OFF` | 모델 로딩·애니메이션 확장 |
 | `DY_EXTEND_ADVANCED_RENDERING` | `OFF` | 고급 조명·안개·투명·후처리 확장 |
 | `DY_EXTEND_IMGUI` | `OFF` | 데스크톱 Dear ImGui 확장 |
@@ -344,7 +344,6 @@ cmake --build build --config Release --target DyCanvasApp
 | Windows에서 빌드는 되지만 화면이 렌더링되지 않음 | `USE_VULKAN`과 `USE_D3D12`가 모두 꺼져 있으면 Null 백엔드입니다. 둘 중 하나를 켜고 새 빌드 폴더에 구성합니다. |
 | `glslc`·`dxc`를 찾지 못함 | 해당 컴파일러가 설치되어 있고 CMake에서 찾을 수 있는지 확인합니다. 필요하면 `-DDY_GLSLC="전체 경로"` 또는 `-DDY_DXC="전체 경로"`를 지정합니다. |
 | Linux에서 창 시스템 의존성을 찾지 못함 | 선택한 X11 또는 Wayland의 개발 패키지를 준비합니다. `DY_LINUX_WINDOW_SYSTEM=X11` 또는 `WAYLAND`로 사용할 창 시스템을 명시할 수 있습니다. |
-| 기본 예제만 빌드하려는데 대용량 에셋을 내려받음 | 새 구성에서는 `DY_BUILD_SHOWCASE`가 `DY_BUILD_EXAMPLES` 값을 기본값으로 사용합니다. `-DDY_BUILD_SHOWCASE=OFF`를 명시합니다. |
 | 모델·조명·ImGui 예제 타깃이 없거나 확장 링크에 실패함 | 필요한 `DY_EXTEND_*` 옵션, 생성된 `dyf::*` 타깃, 앱의 `target_link_libraries` 설정을 함께 확인합니다. |
 | 고급 효과를 켰는데 변화가 없음 | 해당 확장의 링크·모듈 등록과 Renderer 설정을 확인합니다. 고급 렌더링은 HDR·표준 지오메트리 등 각 모듈의 요구 조건도 충족해야 합니다. |
 | 백엔드를 바꾼 뒤 설정이 충돌함 | 기존 `CMakeCache.txt`의 설정이 남아 있을 수 있습니다. Vulkan·D3D12 등 구성마다 빌드 폴더를 분리합니다. |

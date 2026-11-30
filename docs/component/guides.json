@@ -89,7 +89,7 @@
             [
               "DY_BUILD_EXAMPLES",
               "OFF",
-              "최상위 엔진 빌드에 dyf·RHI·advanced 예제, showcase 및 통합 예제 실행기 타깃을 추가합니다. 각 타깃의 확장 조건은 별도로 적용됩니다."
+              "최상위 엔진 빌드에 dyf·RHI·advanced 예제와 통합 예제 실행기 타깃을 추가합니다. 각 타깃의 확장 조건은 별도로 적용됩니다."
             ],
             [
               "DY_EXTEND_MODEL",
