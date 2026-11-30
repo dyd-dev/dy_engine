@@ -1,11 +1,11 @@
 include_guard(GLOBAL)
 
-# Keep pinned dependency checkouts intact; compile checked copies in the build tree.
+# Keep pinned dependency checkouts intact; compile patched copies in the build tree.
 function(dy_replace_dependency_text variable before after)
     string(FIND "${${variable}}" "${before}" first)
     string(FIND "${${variable}}" "${before}" last REVERSE)
     if(first LESS 0 OR NOT first EQUAL last)
-        message(FATAL_ERROR "Dependency input-check source changed; review the pinned-source patch")
+        message(FATAL_ERROR "Dependency source changed; review the pinned-source patch")
     endif()
     string(REPLACE "${before}" "${after}" contents "${${variable}}")
     set(${variable} "${contents}" PARENT_SCOPE)
@@ -23,28 +23,28 @@ function(dy_write_dependency_source output contents)
     endif()
 endfunction()
 
-function(dy_use_checked_source target original output contents)
+function(dy_use_patched_source target original output contents)
     dy_write_dependency_source("${output}" "${contents}")
     get_target_property(source_dir ${target} SOURCE_DIR)
     get_target_property(sources ${target} SOURCES)
     set(replaced 0)
-    set(checked_sources "")
+    set(patched_sources "")
     foreach(source IN LISTS sources)
         get_filename_component(absolute "${source}" ABSOLUTE BASE_DIR "${source_dir}")
         if(absolute STREQUAL original)
-            list(APPEND checked_sources "${output}")
+            list(APPEND patched_sources "${output}")
             math(EXPR replaced "${replaced}+1")
         else()
-            list(APPEND checked_sources "${source}")
+            list(APPEND patched_sources "${source}")
         endif()
     endforeach()
     if(NOT replaced EQUAL 1)
         message(FATAL_ERROR "Expected exactly one dependency source to replace: ${original}")
     endif()
-    set_property(TARGET ${target} PROPERTY SOURCES "${checked_sources}")
+    set_property(TARGET ${target} PROPERTY SOURCES "${patched_sources}")
 endfunction()
 
-function(dy_check_fastgltf_inputs)
+function(dy_patch_fastgltf)
     get_target_property(source_dir fastgltf SOURCE_DIR)
     get_target_property(binary_dir fastgltf BINARY_DIR)
     set(original "${source_dir}/src/fastgltf.cpp")
@@ -81,7 +81,7 @@ function(dy_check_fastgltf_inputs)
     dy_replace_dependency_text(contents
         "\t\t// No reallocation happened, we can safely copy the view.\n\t\tview = other.view;\n\t}\n\treturn *this;"
         "\t\t// No reallocation happened, we can safely copy the view.\n\t\tview = other.view;\n\t}\n\tother.view._valid = false;\n\treturn *this;")
-    dy_use_checked_source(fastgltf "${original}" "${binary_dir}/input-checks/fastgltf.cpp" "${contents}")
+    dy_use_patched_source(fastgltf "${original}" "${binary_dir}/patched/fastgltf.cpp" "${contents}")
 
     set(original "${source_dir}/src/io.cpp")
     file(READ "${original}" contents)
@@ -89,13 +89,13 @@ function(dy_check_fastgltf_inputs)
     dy_replace_dependency_text(contents
         "URI decodedUri(uri.path()); // Re-allocate so we can decode potential characters."
         "URI decodedUri(uri.path()); // Re-allocate so we can decode potential characters.\n\tif (!decodedUri.valid() || !decodedUri.isLocalPath()) return Error::InvalidURI;")
-    dy_use_checked_source(fastgltf "${original}" "${binary_dir}/input-checks/io.cpp" "${contents}")
+    dy_use_patched_source(fastgltf "${original}" "${binary_dir}/patched/io.cpp" "${contents}")
 endfunction()
 
-function(dy_check_tracy_inputs)
+function(dy_patch_tracy)
     get_target_property(source_dir TracyClient SOURCE_DIR)
     get_target_property(binary_dir TracyClient BINARY_DIR)
-    set(output_dir "${binary_dir}/input-checks/public")
+    set(output_dir "${binary_dir}/patched/public")
     file(COPY "${source_dir}/public/" DESTINATION "${output_dir}"
         PATTERN "TracyProfiler.cpp" EXCLUDE PATTERN "TracyProfiler.hpp" EXCLUDE)
     configure_file("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../src/Extends/Tracy/QueryTransferBounds.h"
@@ -164,7 +164,7 @@ bool Profiler::HandleServerQuery()]=])
     # All socket ownership releases end the connection's partial transfer.
     string(FIND "${contents}" "m_sock = nullptr;" socket_release)
     if(socket_release LESS 0)
-        message(FATAL_ERROR "Tracy connection cleanup changed; review the input-check patch")
+        message(FATAL_ERROR "Tracy connection cleanup changed; review the Tracy patch")
     endif()
     string(REPLACE "m_sock = nullptr;" "ResetQueryData();\n        m_sock = nullptr;" contents "${contents}")
     dy_replace_dependency_text(contents
@@ -172,11 +172,27 @@ bool Profiler::HandleServerQuery()]=])
         "    tracy_free( s_thread );\n    ResetQueryData();")
     dy_write_dependency_source("${output_dir}/client/TracyProfiler.cpp" "${contents}")
     file(READ "${source_dir}/public/TracyClient.cpp" client)
-    dy_use_checked_source(TracyClient "${source_dir}/public/TracyClient.cpp"
+    dy_use_patched_source(TracyClient "${source_dir}/public/TracyClient.cpp"
         "${output_dir}/TracyClient.cpp" "${client}")
     target_include_directories(TracyClient BEFORE PUBLIC "$<BUILD_INTERFACE:${output_dir}>")
     include(GNUInstallDirs)
     install(FILES "${output_dir}/client/TracyProfiler.hpp"
         "${output_dir}/client/DyfQueryTransferBounds.h"
         DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/tracy/client")
+endfunction()
+
+function(dy_patch_glfw)
+    if(NOT WIN32 OR NOT GLFW_BUILD_WIN32)
+        return()
+    endif()
+    get_target_property(source_dir glfw SOURCE_DIR)
+    get_target_property(binary_dir glfw BINARY_DIR)
+    set(original "${source_dir}/win32_window.c")
+    file(READ "${original}" contents)
+    dy_replace_dependency_text(contents [=[        window = GetPropW(handle, L"GLFW");]=]
+        [=[        // Attached input queues can expose another GLFW process or instance.
+                window = _glfw.windowListHead;
+                while (window && window->win32.handle != handle)
+                    window = window->next;]=])
+    dy_use_patched_source(glfw "${original}" "${binary_dir}/patched/win32_window.c" "${contents}")
 endfunction()

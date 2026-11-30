@@ -10,7 +10,7 @@ function(dy_fetch_fastgltf)
     # host package manager silently substitute a newer, incompatible header.
     set(CMAKE_DISABLE_FIND_PACKAGE_simdjson ON)
     FetchContent_MakeAvailable(fastgltf)
-    dy_check_fastgltf_inputs()
+    dy_patch_fastgltf()
 endfunction()
 if(NOT TARGET fastgltf::fastgltf)
     dy_fetch_fastgltf()
