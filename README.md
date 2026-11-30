@@ -135,7 +135,7 @@ flowchart TB
 | [`src/Extends/`](src/Extends/) | Model·AdvancedRendering·ImGui·Tracy·RenderDoc |
 | [`examples/`](examples/) · [`showcase/`](showcase/) | API 학습용 예제와 발표용 장면 |
 | [`android/`](android/) · [`ios/`](ios/) | 모바일 앱 프로젝트 |
-| [API 문서 · GitHub Pages](https://dyd-dev.github.io/dy_engine/) · [`tests/`](tests/) | API 문서와 회귀·계약 테스트 |
+| [API 문서 · GitHub Pages](https://dyd-dev.github.io/dy_engine/) | API 문서 |
 
 ## 빠른 시작
 
@@ -312,7 +312,6 @@ cmake --build build --config Release --target DyCanvasApp
 | `DY_ENABLE_TRACY` | `ON` | Tracy 계측과 연결 어댑터 |
 | `DY_ENABLE_LIVE_PROFILING` | `OFF` | 실행 진단 수집 |
 | `DY_ENABLE_RENDERDOC` | `OFF` | RenderDoc 캡처 연동. Metal에서는 사용 불가 |
-| `DY_BUILD_CONFORMANCE_TESTS` | `OFF` | 회귀·계약 검사 타깃과 CTest 등록 |
 | `DY_ENABLE_SHADER_COMPILER` | `OFF` | Vulkan용 선택적 GLSL 컴파일러 내장. CMake 3.27 이상 필요 |
 | `DY_LINUX_WINDOW_SYSTEM` | `AUTO` | Linux 창 시스템: `AUTO`·`X11`·`WAYLAND` |
 
