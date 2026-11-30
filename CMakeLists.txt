@@ -3,7 +3,6 @@ project(dy_engine CXX)
 
 # Configuration and external dependencies.
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
-include(MsvcNinjaDependencies)
 if(APPLE)
     enable_language(OBJCXX)
     set(CMAKE_OBJCXX_STANDARD 17)
