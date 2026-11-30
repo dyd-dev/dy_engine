@@ -95,25 +95,3 @@ jobs:
           name: mobile-build-logs-${{ matrix.platform }}-${{ matrix.config }}
           path: build/ci-mobile/ci-logs/
           retention-days: 7
-
-  pages:
-    name: Publish documentation
-    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/mobile-application') && github.repository == 'dyd-dev/dy_engine'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v4
-        with:
-          path: docs
-      - uses: actions/deploy-pages@v4
-        id: deployment
-
