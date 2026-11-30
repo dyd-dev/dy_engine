@@ -64,7 +64,6 @@ public:
     void InvalidateHistory();
 
 private:
-    friend struct ModelRuntimeTestAccess;
     struct MeshBuffer
     {
         std::weak_ptr<const MeshData> source;
