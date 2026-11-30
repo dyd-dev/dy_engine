@@ -59,10 +59,10 @@ namespace dyf::RHI
 	public:
 		Shader(const Shader&) = delete;
 		Shader& operator=(const Shader&) = delete;
-		[[nodiscard]] ShaderStage GetStage() const { return m_stage; }
-		[[nodiscard]] const char* GetEntryPoint() const { return m_entryPoint.c_str(); }
-		[[nodiscard]] const void* GetBinary() const { return m_binary.data(); }
-		[[nodiscard]] std::size_t GetBinarySize() const { return m_binary.size(); }
+		ShaderStage GetStage() const { return m_stage; }
+		const char* GetEntryPoint() const { return m_entryPoint.c_str(); }
+		const void* GetBinary() const { return m_binary.data(); }
+		std::size_t GetBinarySize() const { return m_binary.size(); }
 
 	protected:
 		virtual ~Shader() = default;

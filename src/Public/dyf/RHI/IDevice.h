@@ -95,32 +95,32 @@ namespace dyf::RHI
 		virtual ~IDevice();
 
 		[[nodiscard]] static IDevice* Create(const DeviceDesc& desc);
-		[[nodiscard]] bool Supports(Feature) const;
-        [[nodiscard]] bool Supports(Format,FormatFeature) const noexcept;
+		bool Supports(Feature) const;
+        bool Supports(Format,FormatFeature) const noexcept;
         // Counts device-created resources, including resources retained by pending GPU work.
         // Swapchain-owned images are excluded.
-        [[nodiscard]] ResourceAllocationCounters GetResourceAllocationCounters() const;
-        [[nodiscard]] UploadMemoryStatistics GetUploadMemoryStatistics() const;
+        ResourceAllocationCounters GetResourceAllocationCounters() const;
+        UploadMemoryStatistics GetUploadMemoryStatistics() const;
         // 설정의 공통 규칙과 장치 한도를 검사한다. 셰이더는 이 장치에서 생성한 핸들을 사용한다.
         // 조회는 자원을 생성하지 않으며, 이후 생성 시 메모리·셰이더 오류까지 보장하지는 않는다.
-        [[nodiscard]] bool Supports(const PipelineLayoutDesc&) const;
-        [[nodiscard]] bool Supports(const GraphicsPipelineDesc&) const;
-        [[nodiscard]] bool Supports(const MeshPipelineDesc&) const;
-        [[nodiscard]] bool Supports(const SamplerDesc&) const;
-        [[nodiscard]] uint64_t GetLimit(Limit) const;
-        [[nodiscard]] bool IsLost() const;
-        [[nodiscard]] const DeviceDesc& GetDesc() const { return m_desc; }
-		[[nodiscard]] bool CreateSwapchain(const SwapchainDesc& desc);
+        bool Supports(const PipelineLayoutDesc&) const;
+        bool Supports(const GraphicsPipelineDesc&) const;
+        bool Supports(const MeshPipelineDesc&) const;
+        bool Supports(const SamplerDesc&) const;
+        uint64_t GetLimit(Limit) const;
+        bool IsLost() const;
+        const DeviceDesc& GetDesc() const { return m_desc; }
+		bool CreateSwapchain(const SwapchainDesc& desc);
         // Vulkan waits may dispatch Win32 sent messages. Their callbacks must not
         // destroy/mutate this device; recursively waiting for the same Present returns false.
-		[[nodiscard]] bool WaitIdle();
+		bool WaitIdle();
         [[nodiscard]] TimestampQueryHandle CreateTimestampQuery(const TimestampQueryDesc&);
         void DestroyTimestampQuery(TimestampQueryHandle);
         // Returns false until the latest submitted resets/writes for every requested query complete.
         // Recording alone does not invalidate completed results. Values are raw GPU ticks.
         [[nodiscard]] bool ReadTimestamps(TimestampQueryHandle,uint32_t first,uint32_t count,uint64_t* ticks);
-        [[nodiscard]] double GetTimestampPeriodNanoseconds() const {return GetTimestampPeriodNative();}
-        [[nodiscard]] uint32_t GetTimestampValidBits() const {return GetTimestampValidBitsNative();}
+        double GetTimestampPeriodNanoseconds() const {return GetTimestampPeriodNative();}
+        uint32_t GetTimestampValidBits() const {return GetTimestampValidBitsNative();}
         // Returns a raw clock pair; failure clears the output, without waiting for GPU work.
         [[nodiscard]] bool GetTimestampCalibration(TimestampCalibration&) const;
 
@@ -128,7 +128,7 @@ namespace dyf::RHI
         // 성공하면 Present까지 같은 backbuffer를 사용한다. 중간에 여러 번 Submit할 수 있다.
 		[[nodiscard]] bool BeginFrame();
         // Owner-thread observation; false means no frame remains to present.
-        [[nodiscard]] bool HasActiveFrame() const noexcept {return m_frameActive;}
+        bool HasActiveFrame() const noexcept {return m_frameActive;}
 		// Each acquired list is independent and may be recorded by one worker thread.
 		// Join recording before Submit/Reset/Destroy. Keep shared resources alive and
 		// immutable; serialize frame/swapchain lifetime changes with recording.
@@ -139,27 +139,27 @@ namespace dyf::RHI
         // Resources and frame/swapchain state must remain unchanged during this call.
         // Workers are owned by the device. threadCount=0 selects hardware concurrency;
         // 1 records on the calling thread. All recording finishes before returning.
-        [[nodiscard]] bool PrepareCommandLists(ICommandList* const* commandLists, uint32_t count,
+        bool PrepareCommandLists(ICommandList* const* commandLists, uint32_t count,
             uint32_t threadCount = 1);
-        [[nodiscard]] bool ResetCommandList(ICommandList*);
+        bool ResetCommandList(ICommandList*);
         // Destroy invalidates the caller's pointer immediately. Storage may be reused;
         // stale pointers are not generation-checked and must never be passed back.
         void DestroyCommandList(ICommandList*);
 
 		// 호출 순서대로 실행하며 프레임을 끝내지 않는다. 제출한 명령과 자원은 완료까지 보유한다.
         // GPU 작업 중인 목록은 Reset하거나 다시 Submit할 수 없다.
-		[[nodiscard]] bool Submit(ICommandList** commandLists, uint32_t count);
-        [[nodiscard]] bool Submit(const SubmitDesc&, FenceHandle& completion);
+		bool Submit(ICommandList** commandLists, uint32_t count);
+        bool Submit(const SubmitDesc&, FenceHandle& completion);
         [[nodiscard]] bool IsComplete(FenceHandle);
         [[nodiscard]] bool Wait(FenceHandle,uint64_t timeoutNanoseconds);
         // 제출 후 backbuffer가 Present 상태일 때 표시를 요청하고 프레임을 끝낸다.
         // resize로 표시를 생략하고 swapchain 재생성을 예약한 경우도 정상 프레임 종료로 true를 반환한다.
         // 상태 오류는 프레임을 유지한다. 표시 요청 실패는 false와 stderr로 알린다.
         // 비동기 표시에서는 true가 요청 접수를 뜻하며, 이후 네이티브 실패는 다음 BeginFrame/Present/WaitIdle에서 보고한다.
-        [[nodiscard]] bool Present();
+        bool Present();
 
 		// Swapchain 소유 handle이다. DestroyTexture에 전달하지 않는다.
-		[[nodiscard]] TextureHandle GetBackBuffer();
+		TextureHandle GetBackBuffer();
 
 		// Synchronous diagnostic readback of mip 0 / layer 0 in RGBA8 or BGRA8.
 		// Submit all recorded work first. Resource state is preserved. A swapchain
@@ -290,7 +290,7 @@ namespace dyf::RHI
         friend class dyf::ModelRenderer;
         friend class Platform::FrameProfiler;
         // Pending tokens and up to 4096 completed tokens (10 seconds); expired/omitted tokens return 0.
-        [[nodiscard]] std::uint64_t GetLiveSubmissionId(FenceHandle) const noexcept;
+        std::uint64_t GetLiveSubmissionId(FenceHandle) const noexcept;
         // Call at the source's first preparation boundary, before uploads/recording.
         // Use its actual frame key; already-recorded lists retain their upload policy.
         void PrepareLiveControls(Platform::LiveFrameKey) noexcept;

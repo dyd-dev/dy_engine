@@ -62,7 +62,7 @@ namespace dyf::RHI
 	public:
 		Texture(const Texture&) = delete;
 		Texture& operator=(const Texture&) = delete;
-		[[nodiscard]] const TextureDesc& GetDesc() const { return m_desc; }
+		const TextureDesc& GetDesc() const { return m_desc; }
 
 	protected:
 		virtual ~Texture();

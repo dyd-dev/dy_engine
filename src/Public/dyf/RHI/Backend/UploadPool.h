@@ -75,7 +75,7 @@ public:
             return *this;
         }
         ~Lease() { Release(); }
-        [[nodiscard]] Page* Get() const noexcept { return m_page.get(); }
+        Page* Get() const noexcept { return m_page.get(); }
         explicit operator bool() const noexcept { return m_page!=nullptr; }
     };
     explicit UploadPagePool(Factory factory,uint64_t pageSize=256*1024,uint64_t cacheBudget=8*1024*1024)
@@ -89,7 +89,7 @@ public:
 
     void SetPolicy(UploadPolicy policy)
     { m_policy.store(PolicyBits(policy),std::memory_order_release); }
-    [[nodiscard]] UploadPolicy GetPolicy() const
+    UploadPolicy GetPolicy() const
     {
         const auto policy=m_policy.load(std::memory_order_acquire);
         return {(policy&1u)!=0,(policy&2u)!=0};
@@ -138,7 +138,7 @@ public:
         // Keep those requests exact without allocating permanent registry nodes.
         Accumulate(m_overflowRequestCount,1);Accumulate(m_overflowRequestedBytes,bytes);
     }
-    [[nodiscard]] UploadMemoryStatistics GetStatistics() const
+    UploadMemoryStatistics GetStatistics() const
     {
         // Concurrent values are sampled independently, as arena request counts
         // already were. Slot addresses and completed counts stay valid forever

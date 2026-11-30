@@ -215,10 +215,10 @@ namespace dyf
 		ModelAssetID asset,
 		const ModelSceneDesc& desc,
 		ModelInstanceID* outInstance);
-	[[nodiscard]] bool AddModelToScene(ModelScene& scene, const ModelSceneDesc& desc, ModelInstanceID* outInstance);
-	[[nodiscard]] bool AddModelToScene(ModelScene& scene, const ModelSceneDesc& desc);
-	[[nodiscard]] bool AddModelToScene(ModelScene& scene, const std::string& path, const Math::float3& position = Math::float3(0.0f, 0.0f, 0.0f));
-	[[nodiscard]] MeshData MergeModelMeshes(const ModelData& model);
+	bool AddModelToScene(ModelScene& scene, const ModelSceneDesc& desc, ModelInstanceID* outInstance);
+	bool AddModelToScene(ModelScene& scene, const ModelSceneDesc& desc);
+	bool AddModelToScene(ModelScene& scene, const std::string& path, const Math::float3& position = Math::float3(0.0f, 0.0f, 0.0f));
+	MeshData MergeModelMeshes(const ModelData& model);
 	[[nodiscard]] bool EvaluateMorphTargets(
 		const MeshData& baseMesh,
 		const std::vector<MorphTarget>& targets,
@@ -229,5 +229,5 @@ namespace dyf
 		const SkinInfluence& influence,
 		const std::vector<SkinJointMatrices>& palette,
 		Vertex& outVertex);
-	[[nodiscard]] const char* ToString(MaterialTextureKind kind);
+	const char* ToString(MaterialTextureKind kind);
 }

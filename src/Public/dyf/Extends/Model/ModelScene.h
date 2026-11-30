@@ -21,25 +21,25 @@ namespace dyf
 			m_modelAssets.push_back(asset);
 			return static_cast<ModelAssetID>(m_modelAssets.size() - 1u);
 		}
-		[[nodiscard]] ModelAssetID FindModelAsset(const std::string& cacheKey) const
+		ModelAssetID FindModelAsset(const std::string& cacheKey) const
 		{
 			for(size_t assetIndex = 0; assetIndex < m_modelAssets.size(); ++assetIndex)
 				if(m_modelAssets[assetIndex].cacheKey == cacheKey) return static_cast<ModelAssetID>(assetIndex);
 			return ModelAssetID::Invalid;
 		}
-		[[nodiscard]] bool IsValidModelAsset(ModelAssetID asset) const
+		bool IsValidModelAsset(ModelAssetID asset) const
 		{
 			return IsValid(asset) && ToIndex(asset) < m_modelAssets.size();
 		}
-		[[nodiscard]] const ModelAsset* TryGetModelAsset(ModelAssetID asset) const
+		const ModelAsset* TryGetModelAsset(ModelAssetID asset) const
 		{
 			return IsValidModelAsset(asset) ? &m_modelAssets[ToIndex(asset)] : nullptr;
 		}
-		[[nodiscard]] const ModelAsset& GetModelAsset(ModelAssetID asset) const
+		const ModelAsset& GetModelAsset(ModelAssetID asset) const
 		{
 			return m_modelAssets[ToIndex(asset)];
 		}
-		[[nodiscard]] bool BindEntityToModel(
+		bool BindEntityToModel(
 			ModelInstanceID instance,
 			EntityID entity,
 			uint32_t nodeIndex,
@@ -47,26 +47,26 @@ namespace dyf
 			uint32_t assetMeshIndex = UINT32_MAX);
 		// 사용자 시계의 경과 초를 전달한다. 고정 간격도 사용할 수 있으며 자체 시계는 읽지 않는다.
 		// 실패하면 원인을 stderr로 출력하고 false를 반환한다. 다른 인스턴스의 갱신은 계속한다.
-		[[nodiscard]] bool UpdateAnimations(float deltaSeconds);
-		[[nodiscard]] bool PlayAnimation(ModelInstanceID instance, uint32_t clipIndex, bool loop = true);
-		[[nodiscard]] bool StopAnimation(ModelInstanceID instance);
-		[[nodiscard]] bool ClearMorphWeightOverride(ModelInstanceID instance, uint32_t nodeIndex, uint32_t targetIndex);
-		[[nodiscard]] bool SetAnimationPaused(ModelInstanceID instance, bool paused);
-		[[nodiscard]] bool SetAnimationSpeed(ModelInstanceID instance, float speed);
-		[[nodiscard]] bool SetAnimationLoop(ModelInstanceID instance, bool loop);
+		bool UpdateAnimations(float deltaSeconds);
+		bool PlayAnimation(ModelInstanceID instance, uint32_t clipIndex, bool loop = true);
+		bool StopAnimation(ModelInstanceID instance);
+		bool ClearMorphWeightOverride(ModelInstanceID instance, uint32_t nodeIndex, uint32_t targetIndex);
+		bool SetAnimationPaused(ModelInstanceID instance, bool paused);
+		bool SetAnimationSpeed(ModelInstanceID instance, float speed);
+		bool SetAnimationLoop(ModelInstanceID instance, bool loop);
 		[[nodiscard]] bool GetAnimationPlayback(ModelInstanceID instance, AnimationPlayback& outPlayback) const;
-		[[nodiscard]] bool SetMorphWeight(
+		bool SetMorphWeight(
 			ModelInstanceID instance,
 			uint32_t nodeIndex,
 			uint32_t targetIndex,
 			float weight);
-		[[nodiscard]] bool IsValidModelInstance(ModelInstanceID instance) const;
-		[[nodiscard]] const ModelInstance* TryGetModelInstance(ModelInstanceID instance) const;
+		bool IsValidModelInstance(ModelInstanceID instance) const;
+		const ModelInstance* TryGetModelInstance(ModelInstanceID instance) const;
 		// 가변 참조를 제공한 인스턴스는 보관된 참조의 후속 수정까지 매 갱신에 반영한다.
-		[[nodiscard]] ModelInstance* TryGetModelInstance(ModelInstanceID instance);
-		[[nodiscard]] const ModelInstance& GetModelInstance(ModelInstanceID instance) const;
-		[[nodiscard]] ModelInstance& GetModelInstance(ModelInstanceID instance);
-		[[nodiscard]] uint32_t GetModelAssetCount() const { return static_cast<uint32_t>(m_modelAssets.size()); }
+		ModelInstance* TryGetModelInstance(ModelInstanceID instance);
+		const ModelInstance& GetModelInstance(ModelInstanceID instance) const;
+		ModelInstance& GetModelInstance(ModelInstanceID instance);
+		uint32_t GetModelAssetCount() const { return static_cast<uint32_t>(m_modelAssets.size()); }
 
         // Model 확장의 변형 입력이다. 기본 Scene과 Renderer는 이 개념을 알지 않는다.
         const std::vector<SkinInfluence>& GetMeshSkinInfluences(MeshID mesh) const;

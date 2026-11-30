@@ -92,7 +92,7 @@ namespace dyf
 	{
 		LightHandle() = default;
 		explicit operator bool() const;
-		[[nodiscard]] LightType Get() const;
+		LightType Get() const;
 		bool Set(const LightType& light);
 	private:
 		friend class Scene;

@@ -49,21 +49,21 @@ namespace dyf::Platform
 	class Input
 	{
 	public:
-		[[nodiscard]] bool IsDown(Key key) const { return Test(m_frame.down, Index(key)); }
-		[[nodiscard]] bool WasPressed(Key key) const { return Test(m_frame.pressed, Index(key)); }
-		[[nodiscard]] bool WasReleased(Key key) const { return Test(m_frame.released, Index(key)); }
-		[[nodiscard]] bool IsDown(MouseButton button) const { return Test(m_frame.down, Index(button)); }
-		[[nodiscard]] bool WasPressed(MouseButton button) const { return Test(m_frame.pressed, Index(button)); }
-		[[nodiscard]] bool WasReleased(MouseButton button) const { return Test(m_frame.released, Index(button)); }
+		bool IsDown(Key key) const { return Test(m_frame.down, Index(key)); }
+		bool WasPressed(Key key) const { return Test(m_frame.pressed, Index(key)); }
+		bool WasReleased(Key key) const { return Test(m_frame.released, Index(key)); }
+		bool IsDown(MouseButton button) const { return Test(m_frame.down, Index(button)); }
+		bool WasPressed(MouseButton button) const { return Test(m_frame.pressed, Index(button)); }
+		bool WasReleased(MouseButton button) const { return Test(m_frame.released, Index(button)); }
 		// Position/delta use window-content coordinates; scroll uses wheel offsets.
-		[[nodiscard]] InputPoint GetCursorPosition() const { return m_frame.position; }
-		[[nodiscard]] InputPoint GetCursorDelta() const { return m_frame.delta; }
-		[[nodiscard]] InputPoint GetScrollDelta() const { return m_frame.scroll; }
+		InputPoint GetCursorPosition() const { return m_frame.position; }
+		InputPoint GetCursorDelta() const { return m_frame.delta; }
+		InputPoint GetScrollDelta() const { return m_frame.scroll; }
 		// Callback order, valid until the next PollEvents on any Window. Never consumed by ActionMap.
 		// Cursor positions are content coordinates (virtual positions while locked).
-		[[nodiscard]] const std::vector<InputEvent>& GetEvents() const { return m_events; }
+		const std::vector<InputEvent>& GetEvents() const { return m_events; }
 		// Committed Unicode characters, not physical keys or IME composition/preedit.
-		[[nodiscard]] const std::u32string& GetTextInput() const { return m_text; }
+		const std::u32string& GetTextInput() const { return m_text; }
 
 	private:
 		friend class Window;

@@ -52,21 +52,21 @@ namespace dyf::Platform
 		static void PollEvents();
 		static void WaitEvents(double timeoutSeconds = 0.1);
 		void Resize(unsigned int width, unsigned int height) const;
-		[[nodiscard]] WindowSize GetSize() const;
-		[[nodiscard]] WindowSize GetFramebufferSize() const;
-		[[nodiscard]] ContentScale GetContentScale() const;
-		[[nodiscard]] bool HasFocus() const;
-		[[nodiscard]] bool IsMinimized() const;
-		[[nodiscard]] const Input& GetInput() const { return m_input; }
+		WindowSize GetSize() const;
+		WindowSize GetFramebufferSize() const;
+		ContentScale GetContentScale() const;
+		bool HasFocus() const;
+		bool IsMinimized() const;
+		const Input& GetInput() const { return m_input; }
 		void SetCursorMode(CursorMode);
-		[[nodiscard]] CursorMode GetCursorMode() const;
-		[[nodiscard]] bool IsRawMouseMotionSupported() const;
+		CursorMode GetCursorMode() const;
+		bool IsRawMouseMotionSupported() const;
 		bool SetRawMouseMotion(bool enabled);
-		[[nodiscard]] bool IsRawMouseMotionEnabled() const;
-		[[nodiscard]] NativeWindowHandle GetNativeHandle() const;
+		bool IsRawMouseMotionEnabled() const;
+		NativeWindowHandle GetNativeHandle() const;
 		// Changes when a tracked surface is destroyed/recreated, even if its address
 		// is reused. Zero means untracked; compare the native handle as well.
-		[[nodiscard]] uint64_t GetSurfaceGeneration() const;
+		uint64_t GetSurfaceGeneration() const;
 		// Compatibility with existing RHI SwapchainDesc::window; see GetNativeHandle for its kind.
 		void* GetHandle() const;
 	private:

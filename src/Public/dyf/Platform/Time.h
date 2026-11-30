@@ -22,8 +22,8 @@ namespace dyf::Platform
 			m_delta = m_elapsed = 0;
 			m_paused = false;
 		}
-		[[nodiscard]] double GetDeltaSeconds() const { return m_delta; }
-		[[nodiscard]] double GetElapsedSeconds() const { return m_elapsed; }
+		double GetDeltaSeconds() const { return m_delta; }
+		double GetElapsedSeconds() const { return m_elapsed; }
 
 	private:
 		using Clock = std::chrono::steady_clock;

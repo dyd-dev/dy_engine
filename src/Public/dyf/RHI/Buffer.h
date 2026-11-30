@@ -49,7 +49,7 @@ namespace dyf::RHI
 	public:
 		Buffer(const Buffer&) = delete;
 		Buffer& operator=(const Buffer&) = delete;
-		[[nodiscard]] const BufferDesc& GetDesc() const { return m_desc; }
+		const BufferDesc& GetDesc() const { return m_desc; }
 
 	protected:
 		virtual ~Buffer() = default;

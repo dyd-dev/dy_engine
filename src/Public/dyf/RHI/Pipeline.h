@@ -264,9 +264,9 @@ namespace dyf::RHI
 	public:
 		Pipeline(const Pipeline&) = delete;
 		Pipeline& operator=(const Pipeline&) = delete;
-		[[nodiscard]] bool IsCompute() const {return m_compute;}
-		[[nodiscard]] bool IsMesh() const {return m_mesh;}
-        [[nodiscard]] const PipelineLayoutDesc& GetLayout() const { return m_layout; }
+		bool IsCompute() const {return m_compute;}
+		bool IsMesh() const {return m_mesh;}
+        const PipelineLayoutDesc& GetLayout() const { return m_layout; }
 
 	protected:
 		virtual ~Pipeline() = default;

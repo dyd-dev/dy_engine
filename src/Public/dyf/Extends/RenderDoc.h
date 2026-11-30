@@ -8,8 +8,8 @@ namespace dyf
 	class RenderDocCapture final
 	{
 	public:
-		[[nodiscard]] static bool Initialize();
-		[[nodiscard]] static bool IsAvailable();
-		[[nodiscard]] static bool TriggerNextFrame();
+		static bool Initialize();
+		static bool IsAvailable();
+		static bool TriggerNextFrame();
 	};
 }

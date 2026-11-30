@@ -21,12 +21,12 @@ namespace dyf::Platform
 		// during a frame stays enabled until the next PollEvents; re-evaluation preserves
 		// unrelated action edges. Skipped frames recover held state, not historical taps.
 		void Update(InputCapture capture = {});
-		[[nodiscard]] bool IsDown(ActionId action) const { return GetState(action).value != 0; }
-		[[nodiscard]] bool WasPressed(ActionId action) const { return GetState(action).pressed; }
-		[[nodiscard]] bool WasReleased(ActionId action) const { return GetState(action).released; }
-		[[nodiscard]] float GetAxis(ActionId action) const { return GetState(action).value; }
-		[[nodiscard]] InputPoint GetCursorDelta() const;
-		[[nodiscard]] InputPoint GetScrollDelta() const;
+		bool IsDown(ActionId action) const { return GetState(action).value != 0; }
+		bool WasPressed(ActionId action) const { return GetState(action).pressed; }
+		bool WasReleased(ActionId action) const { return GetState(action).released; }
+		float GetAxis(ActionId action) const { return GetState(action).value; }
+		InputPoint GetCursorDelta() const;
+		InputPoint GetScrollDelta() const;
 
 	private:
 		struct State { float value = 0; bool pressed = false, released = false; };

@@ -30,8 +30,8 @@ namespace dyf::Math
 
 		inline float2() = default;
 		inline float2(float _x, float _y) : x(_x), y(_y) {}
-		[[nodiscard]] inline float& operator[](size_t index) { return data[index]; }
-		[[nodiscard]] inline const float& operator[](size_t index) const { return data[index]; }
+		inline float& operator[](size_t index) { return data[index]; }
+		inline const float& operator[](size_t index) const { return data[index]; }
 	};
 	struct alignas(16) float3
 	{
@@ -47,8 +47,8 @@ namespace dyf::Math
 
 		inline float3() = default;
 		inline float3(float _x, float _y, float _z) : x(_x), y(_y), z(_z), pad(0.0f) {}
-		[[nodiscard]] inline float& operator[](size_t index) { return data[index]; }
-		[[nodiscard]] inline const float& operator[](size_t index) const { return data[index]; }
+		inline float& operator[](size_t index) { return data[index]; }
+		inline const float& operator[](size_t index) const { return data[index]; }
 	};
 	struct alignas(16) float4
 	{
@@ -65,8 +65,8 @@ namespace dyf::Math
 
 		inline float4() = default;
 		inline float4(float _x, float _y, float _z, float _w) : x(_x), y(_y), z(_z), w(_w) {}
-		[[nodiscard]] inline float& operator[](size_t index) { return data[index]; }
-		[[nodiscard]] inline const float& operator[](size_t index) const { return data[index]; }
+		inline float& operator[](size_t index) { return data[index]; }
+		inline const float& operator[](size_t index) const { return data[index]; }
 	};
 
 	struct alignas(16) float4x4
@@ -75,7 +75,7 @@ namespace dyf::Math
 		
 		inline float4x4() = default;
 
-		[[nodiscard]] static inline float4x4 Identity()
+		static inline float4x4 Identity()
 		{
 			float4x4 res;
             res.m[0]=1.0f; res.m[1]=0.0f; res.m[2]=0.0f; res.m[3]=0.0f;
@@ -85,7 +85,7 @@ namespace dyf::Math
 			return res;
 		}
 		
-		[[nodiscard]] inline float4x4 Multiply(const float4x4& rhs) const
+		inline float4x4 Multiply(const float4x4& rhs) const
 		{
 			float4x4 res;
 #if defined(DY_SIMD_X64)
@@ -139,37 +139,37 @@ namespace dyf::Math
 
 	// 열-주도 행렬 곱 a*b. 기존 SIMD 경로(float4x4::Multiply)를 재사용한다.
 	// x.Multiply(y) 는 열-주도 의미에서 y*x 를 계산하므로, a*b = b.Multiply(a) 이다.
-	[[nodiscard]] inline float4x4 operator*(const float4x4& a, const float4x4& b)
+	inline float4x4 operator*(const float4x4& a, const float4x4& b)
 	{
 		return b.Multiply(a);
 	}
 
-	[[nodiscard]] inline float3 operator+(const float3& lhs, const float3& rhs)
+	inline float3 operator+(const float3& lhs, const float3& rhs)
 	{
 		return float3(lhs.x + rhs.x, lhs.y + rhs.y, lhs.z + rhs.z);
 	}
 
-	[[nodiscard]] inline float3 operator-(const float3& lhs, const float3& rhs)
+	inline float3 operator-(const float3& lhs, const float3& rhs)
 	{
 		return float3(lhs.x - rhs.x, lhs.y - rhs.y, lhs.z - rhs.z);
 	}
 
-	[[nodiscard]] inline float3 operator*(const float3& value, float scale)
+	inline float3 operator*(const float3& value, float scale)
 	{
 		return float3(value.x * scale, value.y * scale, value.z * scale);
 	}
 
-	[[nodiscard]] inline float3 operator*(float scale, const float3& value)
+	inline float3 operator*(float scale, const float3& value)
 	{
 		return value * scale;
 	}
 
-	[[nodiscard]] inline float Dot(const float3& lhs, const float3& rhs)
+	inline float Dot(const float3& lhs, const float3& rhs)
 	{
 		return lhs.x * rhs.x + lhs.y * rhs.y + lhs.z * rhs.z;
 	}
 
-	[[nodiscard]] inline float3 Cross(const float3& lhs, const float3& rhs)
+	inline float3 Cross(const float3& lhs, const float3& rhs)
 	{
 		return float3(
 			lhs.y * rhs.z - lhs.z * rhs.y,
@@ -177,17 +177,17 @@ namespace dyf::Math
 			lhs.x * rhs.y - lhs.y * rhs.x);
 	}
 
-	[[nodiscard]] inline float LengthSquared(const float3& value)
+	inline float LengthSquared(const float3& value)
 	{
 		return Dot(value, value);
 	}
 
-	[[nodiscard]] inline float Length(const float3& value)
+	inline float Length(const float3& value)
 	{
 		return std::sqrt(LengthSquared(value));
 	}
 
-	[[nodiscard]] inline float3 NormalizeOr(const float3& value, const float3& fallback)
+	inline float3 NormalizeOr(const float3& value, const float3& fallback)
 	{
 		const double lengthSquared = double(value.x)*value.x + double(value.y)*value.y + double(value.z)*value.z;
 		if(lengthSquared <= 1.0e-8f) return fallback;
@@ -195,12 +195,12 @@ namespace dyf::Math
 		return {float(value.x*inverseLength), float(value.y*inverseLength), float(value.z*inverseLength)};
 	}
 
-	[[nodiscard]] inline float3 Normalize(const float3& value)
+	inline float3 Normalize(const float3& value)
 	{
 		return NormalizeOr(value, float3(0.0f, 0.0f, 0.0f));
 	}
 
-	[[nodiscard]] inline float3 TransformPoint(const float4x4& matrix, const float3& point)
+	inline float3 TransformPoint(const float4x4& matrix, const float3& point)
 	{
 		return float3(
 			matrix.m[0] * point.x + matrix.m[4] * point.y + matrix.m[8] * point.z + matrix.m[12],
@@ -208,7 +208,7 @@ namespace dyf::Math
 			matrix.m[2] * point.x + matrix.m[6] * point.y + matrix.m[10] * point.z + matrix.m[14]);
 	}
 
-	[[nodiscard]] inline float3 TransformVector(const float4x4& matrix, const float3& vector)
+	inline float3 TransformVector(const float4x4& matrix, const float3& vector)
 	{
 		return float3(
 			matrix.m[0] * vector.x + matrix.m[4] * vector.y + matrix.m[8] * vector.z,
@@ -219,7 +219,7 @@ namespace dyf::Math
 	// ===== 변환 빌더 (열-주도 저장: 평행이동 = m[12..14]) =====
 	// 합성은 operator* 로: world = Translation(t) * RotationZ(yaw) * Scaling(s).
 
-	[[nodiscard]] inline bool Inverse(const float4x4& matrix, float4x4& outInverse)
+	inline bool Inverse(const float4x4& matrix, float4x4& outInverse)
 	{
 		float augmented[4][8] = {};
 		for(size_t row = 0; row < 4; ++row)
@@ -271,7 +271,7 @@ namespace dyf::Math
 		return true;
 	}
 
-	[[nodiscard]] inline float4x4 Transpose(const float4x4& matrix)
+	inline float4x4 Transpose(const float4x4& matrix)
 	{
 		float4x4 result = {};
 		for(size_t column = 0; column < 4; ++column)
@@ -280,7 +280,7 @@ namespace dyf::Math
 		return result;
 	}
 
-	[[nodiscard]] inline bool InverseTranspose(const float4x4& matrix, float4x4& outInverseTranspose)
+	inline bool InverseTranspose(const float4x4& matrix, float4x4& outInverseTranspose)
 	{
 		float4x4 inverse = {};
 		if(!Inverse(matrix, inverse)) return false;
@@ -288,26 +288,26 @@ namespace dyf::Math
 		return true;
 	}
 
-	[[nodiscard]] inline float4x4 Translation(const float3& t)
+	inline float4x4 Translation(const float3& t)
 	{
 		float4x4 m = float4x4::Identity();
 		m.m[12] = t.x; m.m[13] = t.y; m.m[14] = t.z;
 		return m;
 	}
 
-	[[nodiscard]] inline float4x4 Scaling(const float3& s)
+	inline float4x4 Scaling(const float3& s)
 	{
 		float4x4 m = float4x4::Identity();
 		m.m[0] = s.x; m.m[5] = s.y; m.m[10] = s.z;
 		return m;
 	}
 
-	[[nodiscard]] inline float4x4 Scaling(float s)
+	inline float4x4 Scaling(float s)
 	{
 		return Scaling(float3(s, s, s));
 	}
 
-	[[nodiscard]] inline float4x4 RotationX(float radians)
+	inline float4x4 RotationX(float radians)
 	{
 		const float c = std::cos(radians), s = std::sin(radians);
 		float4x4 m = float4x4::Identity();
@@ -315,7 +315,7 @@ namespace dyf::Math
 		return m;
 	}
 
-	[[nodiscard]] inline float4x4 RotationY(float radians)
+	inline float4x4 RotationY(float radians)
 	{
 		const float c = std::cos(radians), s = std::sin(radians);
 		float4x4 m = float4x4::Identity();
@@ -323,7 +323,7 @@ namespace dyf::Math
 		return m;
 	}
 
-	[[nodiscard]] inline float4x4 RotationZ(float radians)
+	inline float4x4 RotationZ(float radians)
 	{
 		const float c = std::cos(radians), s = std::sin(radians);
 		float4x4 m = float4x4::Identity();
@@ -332,7 +332,7 @@ namespace dyf::Math
 	}
 
 	// 임의 축 회전(Rodrigues). axis 는 내부에서 정규화.
-	[[nodiscard]] inline float4x4 RotationAxis(const float3& axis, float radians)
+	inline float4x4 RotationAxis(const float3& axis, float radians)
 	{
 		const float3 a = NormalizeOr(axis, float3(0.0f, 0.0f, 1.0f));
 		const float c = std::cos(radians), s = std::sin(radians), t = 1.0f - c;
@@ -367,7 +367,7 @@ namespace dyf::Math
 			max.z = std::max(max.z, point.z);
 		}
 
-		[[nodiscard]] float3 Center() const
+		float3 Center() const
 		{
 			return float3(
 				(min.x + max.x) * 0.5f,
@@ -375,7 +375,7 @@ namespace dyf::Math
 				(min.z + max.z) * 0.5f);
 		}
 
-		[[nodiscard]] float3 Extent() const
+		float3 Extent() const
 		{
 			return float3(
 				(max.x - min.x) * 0.5f,
@@ -384,7 +384,7 @@ namespace dyf::Math
 		}
 	};
 
-	[[nodiscard]] inline float4x4 LookAtRH(const float3& eye, const float3& target, const float3& up)
+	inline float4x4 LookAtRH(const float3& eye, const float3& target, const float3& up)
 	{
 		const float3 forward = NormalizeOr(target - eye, float3(0.0f, 0.0f, -1.0f));
 		const float3 fallbackUp = std::abs(forward.z) > .95f ? float3(0,1,0) : float3(0,0,1);
@@ -407,7 +407,7 @@ namespace dyf::Math
 		return view;
 	}
 
-	[[nodiscard]] inline float4x4 LookAtLH(const float3& eye, const float3& target, const float3& up)
+	inline float4x4 LookAtLH(const float3& eye, const float3& target, const float3& up)
 	{
 		const float3 forward = NormalizeOr(target - eye, float3(0.0f, 0.0f, 1.0f));
 		const float3 fallbackUp = std::abs(forward.z) > .95f ? float3(0,1,0) : float3(0,0,1);
@@ -431,7 +431,7 @@ namespace dyf::Math
 	}
 
 	// 캐노니컬 클립공간 = Y-up(D3D12/Metal 네이티브); 백엔드 Y 뒤집기는 상위 레이어가 처리.
-	[[nodiscard]] inline float4x4 OrthographicRH_ZO(float width, float height, float nearPlane, float farPlane)
+	inline float4x4 OrthographicRH_ZO(float width, float height, float nearPlane, float farPlane)
 	{
 		float4x4 projection = float4x4::Identity();
 		projection.m[0] = 2.0f / width;
@@ -441,7 +441,7 @@ namespace dyf::Math
 		return projection;
 	}
 
-	[[nodiscard]] inline float4x4 OrthographicLH_ZO(float width, float height, float nearPlane, float farPlane)
+	inline float4x4 OrthographicLH_ZO(float width, float height, float nearPlane, float farPlane)
 	{
 		float4x4 projection = float4x4::Identity();
 		projection.m[0] = 2.0f / width;
@@ -453,7 +453,7 @@ namespace dyf::Math
 
 	// 캐노니컬 클립공간 = Y-up(D3D12/Metal 네이티브). 백엔드별 Y 뒤집기는 상위 레이어가
 	// device 능력(RequiresClipSpaceYFlip)으로 처리한다(Vulkan=true). 투영 함수는 백엔드를 모른다.
-	[[nodiscard]] inline float4x4 PerspectiveRH_ZO(float fovYRadians, float aspect, float nearPlane, float farPlane)
+	inline float4x4 PerspectiveRH_ZO(float fovYRadians, float aspect, float nearPlane, float farPlane)
 	{
 		const float safeFov = std::max(std::min(fovYRadians, 3.0f), 0.1f);
 		const float safeAspect = std::max(aspect, 0.0001f);
@@ -468,7 +468,7 @@ namespace dyf::Math
 		return projection;
 	}
 
-	[[nodiscard]] inline float4x4 PerspectiveLH_ZO(float fovYRadians, float aspect, float nearPlane, float farPlane)
+	inline float4x4 PerspectiveLH_ZO(float fovYRadians, float aspect, float nearPlane, float farPlane)
 	{
 		const float safeFov = std::max(std::min(fovYRadians, 3.0f), 0.1f);
 		const float safeAspect = std::max(aspect, 0.0001f);
@@ -493,10 +493,10 @@ namespace dyf::Math
 		inline quat() = default;
 		inline quat(float _x, float _y, float _z, float _w) : x(_x), y(_y), z(_z), w(_w) {}
 
-		[[nodiscard]] static inline quat Identity() { return quat(0.0f, 0.0f, 0.0f, 1.0f); }
+		static inline quat Identity() { return quat(0.0f, 0.0f, 0.0f, 1.0f); }
 	};
 
-	[[nodiscard]] inline quat QuatFromAxisAngle(const float3& axis, float radians)
+	inline quat QuatFromAxisAngle(const float3& axis, float radians)
 	{
 		const float3 a = NormalizeOr(axis, float3(0.0f, 0.0f, 1.0f));
 		const float half = radians * 0.5f;
@@ -504,12 +504,12 @@ namespace dyf::Math
 		return quat(a.x * s, a.y * s, a.z * s, std::cos(half));
 	}
 
-	[[nodiscard]] inline float Dot(const quat& a, const quat& b)
+	inline float Dot(const quat& a, const quat& b)
 	{
 		return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
 	}
 
-	[[nodiscard]] inline quat Normalize(const quat& q)
+	inline quat Normalize(const quat& q)
 	{
 		const double lengthSquared = double(q.x)*q.x + double(q.y)*q.y + double(q.z)*q.z + double(q.w)*q.w;
 		if(lengthSquared <= 1.0e-12f) return quat::Identity();
@@ -518,7 +518,7 @@ namespace dyf::Math
 	}
 
 	// Hamilton 곱 a*b (a 를 적용한 뒤 b 가 아니라, 회전 합성 R(a)·R(b) 의 쿼터니언).
-	[[nodiscard]] inline quat operator*(const quat& a, const quat& b)
+	inline quat operator*(const quat& a, const quat& b)
 	{
 		return quat(
 			a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
@@ -527,7 +527,7 @@ namespace dyf::Math
 			a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z);
 	}
 
-	[[nodiscard]] inline quat Slerp(const quat& from, quat to, float t)
+	inline quat Slerp(const quat& from, quat to, float t)
 	{
 		float dot = Dot(from, to);
 		if(dot < 0.0f) { to = quat(-to.x, -to.y, -to.z, -to.w); dot = -dot; }
@@ -552,7 +552,7 @@ namespace dyf::Math
 	}
 
 	// 단위 쿼터니언 → 열-주도 회전 행렬.
-	[[nodiscard]] inline float4x4 QuatToMatrix(const quat& q)
+	inline float4x4 QuatToMatrix(const quat& q)
 	{
 		const float x = q.x, y = q.y, z = q.z, w = q.w;
 		const float xx = x * x, yy = y * y, zz = z * z;
@@ -572,14 +572,14 @@ namespace dyf::Math
 		float3 scale = float3(1.0f, 1.0f, 1.0f);
 	};
 
-	[[nodiscard]] inline float Determinant3x3(const float4x4& matrix)
+	inline float Determinant3x3(const float4x4& matrix)
 	{
 		return matrix.m[0] * (matrix.m[5] * matrix.m[10] - matrix.m[9] * matrix.m[6])
 			- matrix.m[4] * (matrix.m[1] * matrix.m[10] - matrix.m[9] * matrix.m[2])
 			+ matrix.m[8] * (matrix.m[1] * matrix.m[6] - matrix.m[5] * matrix.m[2]);
 	}
 
-	[[nodiscard]] inline bool DecomposeTRS(
+	inline bool DecomposeTRS(
 		const float4x4& matrix,
 		float3& outTranslation,
 		quat& outRotation,
@@ -638,7 +638,7 @@ namespace dyf::Math
 		return true;
 	}
 
-	[[nodiscard]] inline bool MakeDualQuaternionTRS(
+	inline bool MakeDualQuaternionTRS(
 		const float3& translation,
 		const quat& rotation,
 		const float3& scale,
@@ -662,7 +662,7 @@ namespace dyf::Math
 		return true;
 	}
 
-	[[nodiscard]] inline float3 DualQuaternionTranslation(const DualQuaternionTRS& transform)
+	inline float3 DualQuaternionTranslation(const DualQuaternionTRS& transform)
 	{
 		const quat conjugate(
 			-transform.real.x,
@@ -673,14 +673,14 @@ namespace dyf::Math
 		return float3(translation.x * 2.0f, translation.y * 2.0f, translation.z * 2.0f);
 	}
 
-	[[nodiscard]] inline float3 TransformPoint(const DualQuaternionTRS& transform, const float3& point)
+	inline float3 TransformPoint(const DualQuaternionTRS& transform, const float3& point)
 	{
 		const float3 scaled(point.x * transform.scale.x, point.y * transform.scale.y, point.z * transform.scale.z);
 		return Math::TransformVector(QuatToMatrix(transform.real), scaled)
 			+ DualQuaternionTranslation(transform);
 	}
 
-	[[nodiscard]] inline float4x4 DualQuaternionToMatrix(const DualQuaternionTRS& transform)
+	inline float4x4 DualQuaternionToMatrix(const DualQuaternionTRS& transform)
 	{
 		return Translation(DualQuaternionTranslation(transform))
 			* QuatToMatrix(transform.real)

@@ -18,10 +18,10 @@ public:
     };
     ResourceSet(const ResourceSet&) = delete;
     ResourceSet& operator=(const ResourceSet&) = delete;
-    [[nodiscard]] PipelineHandle GetPipeline() const { return m_pipeline; }
-    [[nodiscard]] const ResourceBinding* GetBindings() const { return m_bindings.data(); }
-    [[nodiscard]] uint32_t GetBindingCount() const { return static_cast<uint32_t>(m_bindings.size()); }
-    [[nodiscard]] const std::vector<StateRequirement>& GetStateRequirements() const { return m_stateRequirements; }
+    PipelineHandle GetPipeline() const { return m_pipeline; }
+    const ResourceBinding* GetBindings() const { return m_bindings.data(); }
+    uint32_t GetBindingCount() const { return static_cast<uint32_t>(m_bindings.size()); }
+    const std::vector<StateRequirement>& GetStateRequirements() const { return m_stateRequirements; }
 
 protected:
     virtual ~ResourceSet() = default;

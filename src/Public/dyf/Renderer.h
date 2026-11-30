@@ -302,20 +302,20 @@ public:
 
     // false는 실패다. 창 프레임을 확보하지 못했어도 장치 손실이 아니면 그 프레임을 생략하고 true를 반환하며, 장치 손실은 실패로 반환한다.
     // 생략한 프레임의 readback은 비운다. Mesh overload는 기본 광원, Scene overload는 등록된 광원만 사용한다.
-    [[nodiscard]] bool Render(const MeshData&, Image* readback = nullptr);
-    [[nodiscard]] bool Render(const MeshData&, const Camera&, Image* readback = nullptr);
-    [[nodiscard]] bool Render(const MeshData&, const MaterialDesc&, const Camera&, Image* readback = nullptr);
-    [[nodiscard]] bool Render(const Scene&, Image* readback = nullptr);
-    [[nodiscard]] bool Render(const Scene&, const Camera&, Image* readback = nullptr);
-    [[nodiscard]] bool Render(const Canvas&, Image* readback = nullptr);
-    [[nodiscard]] bool Render(const Scene&, const Canvas& overlay, Image* readback = nullptr);
-    [[nodiscard]] bool Render(const Scene&, const Camera&, const Canvas& overlay, Image* readback = nullptr);
+    bool Render(const MeshData&, Image* readback = nullptr);
+    bool Render(const MeshData&, const Camera&, Image* readback = nullptr);
+    bool Render(const MeshData&, const MaterialDesc&, const Camera&, Image* readback = nullptr);
+    bool Render(const Scene&, Image* readback = nullptr);
+    bool Render(const Scene&, const Camera&, Image* readback = nullptr);
+    bool Render(const Canvas&, Image* readback = nullptr);
+    bool Render(const Scene&, const Canvas& overlay, Image* readback = nullptr);
+    bool Render(const Scene&, const Camera&, const Canvas& overlay, Image* readback = nullptr);
 
     // 호출자 소유 RGBA/BGRA8 텍스처(RenderTarget | ShaderResource)에 렌더링을 제출하고 ShaderResource 상태로 남긴다.
     // before에는 새 텍스처면 Undefined, 이후에는 실제 시작 상태를 넘긴다. 텍스처 소유권은 호출자가 유지한다.
     // 창의 BeginFrame/Present는 수행하지 않으며, Profiler HUD·Canvas 오버레이는 창 렌더링 경로에서 처리한다.
     // Gui::RegisterTexture에는 SRGB 타깃을 권장한다. UNORM 출력에는 이미 표시용 감마가 적용되어 있다.
-    [[nodiscard]] bool RenderToTexture(const Scene&, const Camera&, RHI::TextureHandle target,
+    bool RenderToTexture(const Scene&, const Camera&, RHI::TextureHandle target,
         RHI::ResourceState before);
 
     // 시작 시 기존 기하·텍스처 캐시로 불투명·마스크 장면의 여섯 방향을 동기 캡처해 정적 선형 HDR 파노라마(4*faceSize × 2*faceSize)를 만든다.
@@ -323,31 +323,31 @@ public:
     // includeEmitters=false는 확산 프로브용 반사 직접광만, true는 반사 프로브용 가시 발광도 담으며 Scene은 수정하지 않는다.
     // 렌더러 설정을 복원하며 실패하면 result를 보존한다.
     // visibility를 지정하면 같은 원본 깊이에서 월드 거리(R)·거리 제곱(G)의 파노라마도 얻는다.
-    [[nodiscard]] bool CaptureEnvironment(const Scene&,Math::float3 position,uint32_t faceSize,
+    bool CaptureEnvironment(const Scene&,Math::float3 position,uint32_t faceSize,
         float nearPlane,float farPlane,HdrImage& result,bool includeEmitters=true,HdrImage* visibility=nullptr);
 
     // RHI를 직접 조합하는 확장만 사용하는 입력이다. 배열 순서는 Scene의 객체 ID 순서다.
-    [[nodiscard]] bool Render(const Scene&, const Camera&, const std::vector<RendererDrawDesc>&,
+    bool Render(const Scene&, const Camera&, const std::vector<RendererDrawDesc>&,
         const Canvas* overlay = nullptr, Image* readback = nullptr);
-    [[nodiscard]] bool Render(const Scene&, const std::vector<RendererDrawDesc>&,
+    bool Render(const Scene&, const std::vector<RendererDrawDesc>&,
         const Canvas* overlay = nullptr, Image* readback = nullptr);
-    [[nodiscard]] RHI::IDevice& GetDevice() const;
+    RHI::IDevice& GetDevice() const;
 
     // 창·텍스처 Scene의 시간 표본을 약 200ms마다 게시하며, 조회는 기다리지 않는다. 시작 시 환경 캡처는 제외한다.
     // CPU 실제 경과 시간과 완료된 비동기 GPU 프레임·패스 시간은 별개이며, 아직 오지 않은 GPU 값은 0으로 해석하지 않는다.
     // 뷰포트 CPU 구간은 Model 준비·GUI·Present를 제외하고, 프레임 간격에는 Scene 호출 사이의 시간이 포함된다.
     // GPU 구간은 Model compute를 제외하며 제출 사이의 유휴 시간을 포함할 수 있다.
-    [[nodiscard]] const Platform::ProfilerTimingSnapshot& GetProfilerTimingSnapshot() const;
+    const Platform::ProfilerTimingSnapshot& GetProfilerTimingSnapshot() const;
 
     // 최근 Scene의 메인·그림자 제출 수이며 제출 전에는 0이고, 별도 Surface·투명 패스와 Canvas·HUD는 제외한다.
-    [[nodiscard]] const RendererStatistics& GetLastRenderStatistics() const;
+    const RendererStatistics& GetLastRenderStatistics() const;
     // Published at draw submission, even when later readback/Present fails. Survives setting swaps.
     // 그리기 제출이 성공한 시점에 받은 펜스다. 핸들이 있다는 사실만으로 GPU가 이미 끝났다고 판단할 수 없으며 완료 여부는 RHI에서 조회하거나 기다려야 한다.
-    [[nodiscard]] RHI::FenceHandle GetLastRenderCompletion() const;
+    RHI::FenceHandle GetLastRenderCompletion() const;
     bool SetClearColor(Math::float4);
     bool SetVSync(bool);
     // 조명 설정을 읽거나 교체한다. 변경은 다음 Render에서 적용한다.
-    [[nodiscard]] const LightingConfig& GetLighting() const { return GetConfig().lighting; }
+    const LightingConfig& GetLighting() const { return GetConfig().lighting; }
     // 시점 이동이나 애니메이션 탐색 뒤 이전 프레임의 재투영 이력을 버린다.
     void InvalidateHistory();
     bool SetLighting(const LightingConfig&);
@@ -361,17 +361,17 @@ public:
     bool AddExtension(std::unique_ptr<RenderExtension>);
     // GetConfig는 아직 적용되지 않은 최신 요청을 우선 반환한다. GetAppliedConfig는 현재 Impl::config를 반환하므로 요청 실패·지연 상태를 구별할 수 있다.
     // 확장 콜백에서 예약한 설정은 다음 Render 경계에 적용된다. 현재 프레임의 모듈 판단에는 GetAppliedConfig를 사용한다.
-    [[nodiscard]] const RendererConfig& GetConfig() const;
-    [[nodiscard]] const RendererConfig& GetAppliedConfig() const;
+    const RendererConfig& GetConfig() const;
+    const RendererConfig& GetAppliedConfig() const;
     bool SetConfig(const RendererConfig&);
     // 선택적 셰이더 교체다. 입력 바이트와 진입점은 복사하며 다음 Render에서 적용한다.
     bool SetShaders(const RendererShaderDesc&);
     // 반환한 셰이더 바이트와 진입점은 다음 설정 적용까지 유효한 읽기 뷰다.
-    [[nodiscard]] RendererShaderDesc GetShaders() const;
+    RendererShaderDesc GetShaders() const;
 
 private:
     friend struct RHI::ProfilerAccess;
-    [[nodiscard]] std::uint64_t GetLiveSourceId() const noexcept;
+    std::uint64_t GetLiveSourceId() const noexcept;
     friend class ModelRenderer;
     void InitializeLiveProfiling() noexcept;
     bool PrepareLiveFrame(Platform::LiveFrameKey) noexcept;

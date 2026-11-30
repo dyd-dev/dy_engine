@@ -27,7 +27,7 @@ namespace dyf::RHI
     struct RGResourceHandle
     {
         uint64_t id = 0;
-        [[nodiscard]] bool IsValid() const { return id != 0; }
+        bool IsValid() const { return id != 0; }
         bool operator==(const RGResourceHandle& other) const { return id == other.id; }
         bool operator!=(const RGResourceHandle& other) const { return id != other.id; }
     };
@@ -62,16 +62,16 @@ namespace dyf::RHI
         // 선언한 리소스의 상태와 실행 중인 그래프는 callback에서 바꾸지 않는다.
         RenderGraphPass& SetExecute(std::function<void(ICommandList*)> callback);
 
-        [[nodiscard]] const std::string& GetName() const { return m_name; }
-        [[nodiscard]] uint32_t GetIndex() const { return m_index; }
-        [[nodiscard]] RGRecordingMode GetRecordingMode() const { return m_recordingMode; }
-        [[nodiscard]] uint64_t GetRevision() const { return m_revision; }
-        [[nodiscard]] PipelineHandle GetPipeline() const { return m_pipeline; }
-        [[nodiscard]] const std::vector<RGResourceBinding>& GetReads() const { return m_reads; }
-        [[nodiscard]] const std::vector<RGResourceBinding>& GetWrites() const { return m_writes; }
-        [[nodiscard]] bool HasExecuteCallback() const { return static_cast<bool>(m_executeCallback); }
-        [[nodiscard]] bool HasGlobalBarrier() const { return m_globalBarrier; }
-        [[nodiscard]] bool Execute(ICommandList* commandList) const;
+        const std::string& GetName() const { return m_name; }
+        uint32_t GetIndex() const { return m_index; }
+        RGRecordingMode GetRecordingMode() const { return m_recordingMode; }
+        uint64_t GetRevision() const { return m_revision; }
+        PipelineHandle GetPipeline() const { return m_pipeline; }
+        const std::vector<RGResourceBinding>& GetReads() const { return m_reads; }
+        const std::vector<RGResourceBinding>& GetWrites() const { return m_writes; }
+        bool HasExecuteCallback() const { return static_cast<bool>(m_executeCallback); }
+        bool HasGlobalBarrier() const { return m_globalBarrier; }
+        bool Execute(ICommandList* commandList) const;
 
     private:
         friend class RenderGraph;
@@ -112,7 +112,7 @@ namespace dyf::RHI
         // 실패한 commandList는 Reset/Destroy한다. callback 예외는 기록 실패 표시 후 전파한다.
         // Execute는 그래프 상태를 갱신하지 않는다. 재실행 시 initialState를 다시 만족해야 한다.
         // 구성/Compile/Reset과 실행을 동시에 호출하지 않는다.
-        [[nodiscard]] bool Execute(ICommandList* commandList) const;
+        bool Execute(ICommandList* commandList) const;
         // Independent 패스는 GPU 의존성과 무관하게 한 묶음으로 병렬 기록한다.
         // Ordered 패스는 기존 의존 단계 순서대로 기록하며 같은 단계 안에서는 병렬 기록한다.
         // 각 목록의 네이티브 기록도 병렬화하며 GPU 제출 순서는 그대로 유지한다.
@@ -126,7 +126,7 @@ namespace dyf::RHI
         // 목록 Close/Reset/Destroy 또는 그래프를 변경하지 않는다. 첫 callback 전에
         // 모든 import/pipeline을 보유하며 소유 핸들 해제 후에도 기록된 참조는 유지한다.
         // 반환 전에 네이티브 기록까지 완료한다. GPU 제출은 호출자가 수행한다.
-        [[nodiscard]] bool ExecuteParallel(IDevice* device,
+        bool ExecuteParallel(IDevice* device,
             std::vector<ICommandList*>& commandLists, uint32_t threadCount = 0) const;
         // Optional caller-owned query with at least 2 + 2 * pass-count slots.
         // Slots 0/1 span the graph; slots 2+2*pass / 3+2*pass surround that pass,
@@ -136,12 +136,12 @@ namespace dyf::RHI
         // Releases callbacks and resource references while retaining build/compile capacity.
         void Reset() noexcept;
 
-        [[nodiscard]] bool IsCompiled() const;
-        [[nodiscard]] const std::vector<uint32_t>& GetExecutionOrderIndices() const { return m_executionOrder; }
-        [[nodiscard]] const std::vector<RGExecutionStage>& GetExecutionStages() const { return m_executionStages; }
-        [[nodiscard]] const std::vector<RGDependency>& GetDependencies() const { return m_dependencies; }
-        [[nodiscard]] std::vector<std::string> GetExecutionOrderNames() const;
-        [[nodiscard]] const RenderGraphPass* GetPass(uint32_t index) const;
+        bool IsCompiled() const;
+        const std::vector<uint32_t>& GetExecutionOrderIndices() const { return m_executionOrder; }
+        const std::vector<RGExecutionStage>& GetExecutionStages() const { return m_executionStages; }
+        const std::vector<RGDependency>& GetDependencies() const { return m_dependencies; }
+        std::vector<std::string> GetExecutionOrderNames() const;
+        const RenderGraphPass* GetPass(uint32_t index) const;
 
     private:
         struct Resource

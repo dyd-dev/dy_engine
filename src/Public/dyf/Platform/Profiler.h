@@ -82,8 +82,8 @@ namespace dyf::Platform
 		Profiler(const Profiler&) = delete;
 		Profiler& operator=(const Profiler&) = delete;
 
-		[[nodiscard]] bool AddSample(const ProfilerTimingSample& sample);
-		[[nodiscard]] const ProfilerTimingSnapshot& GetSnapshot() const noexcept;
+		bool AddSample(const ProfilerTimingSample& sample);
+		const ProfilerTimingSnapshot& GetSnapshot() const noexcept;
 		// Called once per completed GPU frame, independently of the CPU publication cadence.
 		void AddGpuSample(double frameMilliseconds, const std::vector<ProfilerPassTiming>& passes, LiveFrameKey frame={});
 		void Reset();

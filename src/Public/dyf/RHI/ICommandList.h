@@ -174,7 +174,7 @@ namespace dyf::RHI
         friend struct ProfilerAccess;
         friend class dyf::ModelRenderer;
         friend class Platform::FrameProfiler;
-        [[nodiscard]] Platform::LiveCommandRef GetLiveCommandPosition() const noexcept;
+        Platform::LiveCommandRef GetLiveCommandPosition() const noexcept;
         struct LiveDeferred;
         std::unique_ptr<LiveDeferred> m_liveDeferred;
         void DeferLiveEvent(const Platform::LiveEvent&) noexcept;

@@ -18,8 +18,8 @@ namespace dyf
 	enum class DiscAreaLightID     : uint32_t { Invalid = 0xFFFFFFFF };
 
 	template <typename T>
-	[[nodiscard]] constexpr uint32_t ToIndex(T id) { return static_cast<uint32_t>(id); }
+	constexpr uint32_t ToIndex(T id) { return static_cast<uint32_t>(id); }
 	template <typename T>
-	[[nodiscard]] constexpr bool IsValid(T id) { return ToIndex(id) != 0xFFFFFFFFu; }
+	constexpr bool IsValid(T id) { return ToIndex(id) != 0xFFFFFFFFu; }
 
 }

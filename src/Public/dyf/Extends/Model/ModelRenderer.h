@@ -46,20 +46,20 @@ public:
     ModelRenderer(const ModelRenderer&) = delete;
     ModelRenderer& operator=(const ModelRenderer&) = delete;
 
-    [[nodiscard]] bool Render(const ModelScene&, Image* readback = nullptr);
-    [[nodiscard]] bool Render(const ModelScene&, const Camera&, Image* readback = nullptr);
-    [[nodiscard]] bool Render(const ModelScene&, const Canvas& overlay, Image* readback = nullptr);
-    [[nodiscard]] bool Render(const ModelScene&, const Camera&, const Canvas& overlay, Image* readback = nullptr);
+    bool Render(const ModelScene&, Image* readback = nullptr);
+    bool Render(const ModelScene&, const Camera&, Image* readback = nullptr);
+    bool Render(const ModelScene&, const Canvas& overlay, Image* readback = nullptr);
+    bool Render(const ModelScene&, const Camera&, const Canvas& overlay, Image* readback = nullptr);
 
-    [[nodiscard]] SkinningExecutionMode GetSkinningExecutionMode() const { return m_mode; }
+    SkinningExecutionMode GetSkinningExecutionMode() const { return m_mode; }
     bool SetSkinningExecutionMode(SkinningExecutionMode);
-    [[nodiscard]] ModelOptimizationConfig GetOptimizationConfig() const noexcept {return m_pendingOptimizationConfig?*m_pendingOptimizationConfig:m_optimizationConfig;}
-    [[nodiscard]] ModelOptimizationConfig GetAppliedOptimizationConfig() const noexcept {return m_optimizationConfig;}
+    ModelOptimizationConfig GetOptimizationConfig() const noexcept {return m_pendingOptimizationConfig?*m_pendingOptimizationConfig:m_optimizationConfig;}
+    ModelOptimizationConfig GetAppliedOptimizationConfig() const noexcept {return m_optimizationConfig;}
     bool SetOptimizationConfig(const ModelOptimizationConfig& value) noexcept {m_pendingOptimizationConfig=value;return true;}
     // 바이트와 진입점은 복사한다. 생략한 단계에는 모델 확장의 기본 셰이더를 사용한다.
     bool SetShaders(const ModelShaderDesc&);
     // 마지막 완료된 Compute 스키닝의 GPU 시간이다. 측정값이 없으면 -1이다.
-    [[nodiscard]] double GetGpuMilliseconds() const { return m_gpuMilliseconds; }
+    double GetGpuMilliseconds() const { return m_gpuMilliseconds; }
     // 시점 이동·재시작·비교 복원 직후 이전 변형 위치를 재사용하지 않는다.
     void InvalidateHistory();
 

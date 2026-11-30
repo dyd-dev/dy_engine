@@ -33,7 +33,7 @@ namespace dyf
 
 	// Topology/normal/UV-aware indexed simplification. Leaves the input and
 	// vertex ordering unchanged; returns up to three additional levels.
-	[[nodiscard]] std::vector<MeshLod> BuildMeshLods(const MeshData&, uint32_t maxLevels = 3);
+	std::vector<MeshLod> BuildMeshLods(const MeshData&, uint32_t maxLevels = 3);
 
-	[[nodiscard]] MeshData CreateCubeMesh(float size = 1.0f);
+	MeshData CreateCubeMesh(float size = 1.0f);
 }

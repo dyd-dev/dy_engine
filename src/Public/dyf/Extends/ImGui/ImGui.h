@@ -37,7 +37,7 @@ public:
     void EndFrame();                // Calls ImGui::Render(), after the application's widgets.
     // After EndFrame, outside any rendering scope. Loads target, Present -> RT -> Present.
     // The caller owns device BeginFrame/Close/Submit/Present and checks their results.
-    [[nodiscard]] bool Record(RHI::ICommandList&, RHI::TextureHandle target);
+    bool Record(RHI::ICommandList&, RHI::TextureHandle target);
     // A 2D color texture from this device with ShaderResource usage. Returns 0 on failure.
     // Keep the texture alive until UnregisterTexture, and in ShaderResource when drawing.
     // IDs are opaque, never reused, and passed to ImGui::Image as an ImTextureID.
@@ -47,9 +47,9 @@ public:
     // RenderToTexture's UNORM output is already gamma-encoded; do not pass it directly to Image.
     [[nodiscard]] uint64_t RegisterTexture(RHI::TextureHandle);
     void UnregisterTexture(uint64_t); // Unknown IDs (including the font atlas ID 1) are ignored.
-    [[nodiscard]] bool WantsMouse() const;
-    [[nodiscard]] bool WantsKeyboard() const;
-    [[nodiscard]] const GuiStats& GetStats() const;
+    bool WantsMouse() const;
+    bool WantsKeyboard() const;
+    const GuiStats& GetStats() const;
 
 private:
     Gui(Platform::Window&, RHI::IDevice&);

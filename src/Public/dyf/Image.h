@@ -18,18 +18,18 @@ namespace dyf
 		Image(uint32_t width, uint32_t height, std::vector<uint8_t> rgba8,
 			ColorSpace colorSpace = ColorSpace::Srgb);
 
-		[[nodiscard]] bool IsValid() const;
-		[[nodiscard]] uint32_t GetWidth() const { return m_width; }
-		[[nodiscard]] uint32_t GetHeight() const { return m_height; }
+		bool IsValid() const;
+		uint32_t GetWidth() const { return m_width; }
+		uint32_t GetHeight() const { return m_height; }
 		// 픽셀을 바꾸려면 새 Image를 대입한다. 이미 Canvas나 Material에 전달한 이미지에는 영향이 없다.
-		[[nodiscard]] const std::vector<uint8_t>& GetPixels() const;
+		const std::vector<uint8_t>& GetPixels() const;
 		// 원본 DDS에서 정확히 복원 가능한 RGBA 캐시의 용량을 반환하고 반납한다. GetPixels가 다시 복원한다.
 		// 모든 복사본의 기존 픽셀 참조/읽기를 끝낸 뒤 명시적으로 호출해야 한다. 비DDS 이미지는 유지한다.
-		[[nodiscard]] uint64_t ReleaseDecodedPixels() const;
-		[[nodiscard]] ColorSpace GetColorSpace() const { return m_colorSpace; }
+		uint64_t ReleaseDecodedPixels() const;
+		ColorSpace GetColorSpace() const { return m_colorSpace; }
 		void SetColorSpace(ColorSpace colorSpace) { m_colorSpace = colorSpace; }
 		// 파일 출처 정보다. 설정하는 것만으로 파일을 읽지는 않는다.
-		[[nodiscard]] const std::string& GetSourcePath() const { return m_sourcePath; }
+		const std::string& GetSourcePath() const { return m_sourcePath; }
 		void SetSourcePath(std::string path);
 
 	private:
@@ -47,10 +47,10 @@ namespace dyf
 	public:
 		HdrImage() = default;
 		HdrImage(uint32_t width,uint32_t height,std::vector<float> rgba);
-		[[nodiscard]] bool IsValid() const;
-		[[nodiscard]] uint32_t GetWidth() const { return m_width; }
-		[[nodiscard]] uint32_t GetHeight() const { return m_height; }
-		[[nodiscard]] const std::vector<float>& GetPixels() const;
+		bool IsValid() const;
+		uint32_t GetWidth() const { return m_width; }
+		uint32_t GetHeight() const { return m_height; }
+		const std::vector<float>& GetPixels() const;
 	private:
 		uint32_t m_width=0,m_height=0;
 		std::shared_ptr<const std::vector<float>> m_pixels;

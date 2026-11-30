@@ -15,13 +15,13 @@ namespace dyf
 		EntityHandle() = default;
 		explicit operator bool() const;
 
-		[[nodiscard]] Math::float4x4 GetTransform() const;
-		[[nodiscard]] MaterialDesc GetMaterial() const;
+		Math::float4x4 GetTransform() const;
+		MaterialDesc GetMaterial() const;
 
 		bool SetTransform(const Math::float4x4& transform);
 		bool SetPosition(Math::float3 position);
 		bool SetMaterial(const MaterialDesc& material);
-		[[nodiscard]] EntityLightingDesc GetLighting() const;
+		EntityLightingDesc GetLighting() const;
 		bool SetLighting(const EntityLightingDesc& lighting = {});
 	private:
 		friend class Scene;
@@ -40,36 +40,36 @@ namespace dyf
         Scene& operator=(const Scene&) = delete;
 
         // 메시와 재질을 복사해 소유한다. 생략한 재질과 변환에는 기본값을 사용한다.
-        [[nodiscard]] EntityHandle Add(const MeshData& mesh, const MaterialDesc& material = {},
+        EntityHandle Add(const MeshData& mesh, const MaterialDesc& material = {},
             const Math::float4x4& transform = Math::float4x4::Identity());
         // Shares immutable geometry; material, lighting and transform remain independently editable.
-        [[nodiscard]] EntityHandle AddInstance(const EntityHandle& source,
+        EntityHandle AddInstance(const EntityHandle& source,
             const Math::float4x4& transform = Math::float4x4::Identity());
-        [[nodiscard]] LightHandle<DirectionalLight> Add(const DirectionalLight& light);
-        [[nodiscard]] LightHandle<PointLight> Add(const PointLight& light);
-        [[nodiscard]] LightHandle<SpotLight> Add(const SpotLight& light);
-        [[nodiscard]] LightHandle<RectAreaLight> Add(const RectAreaLight& light);
-        [[nodiscard]] LightHandle<DiscAreaLight> Add(const DiscAreaLight& light);
+        LightHandle<DirectionalLight> Add(const DirectionalLight& light);
+        LightHandle<PointLight> Add(const PointLight& light);
+        LightHandle<SpotLight> Add(const SpotLight& light);
+        LightHandle<RectAreaLight> Add(const RectAreaLight& light);
+        LightHandle<DiscAreaLight> Add(const DiscAreaLight& light);
         // 가져온 광원도 추가 순번으로 핸들을 얻어 같은 방식으로 수정한다.
-        template<typename LightType> [[nodiscard]] LightHandle<LightType> GetLight(uint32_t index);
+        template<typename LightType> LightHandle<LightType> GetLight(uint32_t index);
 
         // 객체 ID는 0부터 GetEntityCount()-1까지다. 변경은 Handle을 통해 수행한다.
-        [[nodiscard]] uint32_t GetEntityCount() const;
-        [[nodiscard]] EntityHandle GetEntity(EntityID entity);
-        [[nodiscard]] MeshID GetEntityMesh(EntityID entity) const;
-        [[nodiscard]] MaterialID GetEntityMaterial(EntityID entity) const;
-        [[nodiscard]] const Math::float4x4& GetTransform(EntityID entity) const;
-        [[nodiscard]] const EntityLightingDesc& GetEntityLighting(EntityID entity) const;
+        uint32_t GetEntityCount() const;
+        EntityHandle GetEntity(EntityID entity);
+        MeshID GetEntityMesh(EntityID entity) const;
+        MaterialID GetEntityMaterial(EntityID entity) const;
+        const Math::float4x4& GetTransform(EntityID entity) const;
+        const EntityLightingDesc& GetEntityLighting(EntityID entity) const;
 
         // ID는 해당 컬렉션의 인덱스다. 메시 입력은 등록 후 변경하지 않는다.
         // 공유 메시의 수명은 Scene과 독립적이며, GPU 캐시는 이 입력 자체로 식별할 수 있다.
-        [[nodiscard]] const std::vector<std::shared_ptr<const MeshData>>& Meshes() const;
-        [[nodiscard]] const std::vector<MaterialDesc>& Materials() const;
-        [[nodiscard]] const std::vector<DirectionalLight>& DirectionalLights() const;
-        [[nodiscard]] const std::vector<PointLight>& PointLights() const;
-        [[nodiscard]] const std::vector<SpotLight>& SpotLights() const;
-        [[nodiscard]] const std::vector<RectAreaLight>& RectAreaLights() const;
-        [[nodiscard]] const std::vector<DiscAreaLight>& DiscAreaLights() const;
+        const std::vector<std::shared_ptr<const MeshData>>& Meshes() const;
+        const std::vector<MaterialDesc>& Materials() const;
+        const std::vector<DirectionalLight>& DirectionalLights() const;
+        const std::vector<PointLight>& PointLights() const;
+        const std::vector<SpotLight>& SpotLights() const;
+        const std::vector<RectAreaLight>& RectAreaLights() const;
+        const std::vector<DiscAreaLight>& DiscAreaLights() const;
 
     protected:
         // 확장에서 여러 객체가 같은 메시·재질을 공유해 등록할 때 사용하는 경계다.

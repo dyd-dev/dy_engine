@@ -154,7 +154,7 @@ namespace dyf
 		AnimationPlayback playback;
 	};
 
-	[[nodiscard]] Math::float4x4 ComposeTransform(const NodeTransform& transform);
+	Math::float4x4 ComposeTransform(const NodeTransform& transform);
 	[[nodiscard]] bool SampleAnimationClip(const AnimationClip& clip, float time, std::vector<NodeTransform>& pose);
 	[[nodiscard]] bool SampleAnimationClip(
 		const AnimationClip& clip,
