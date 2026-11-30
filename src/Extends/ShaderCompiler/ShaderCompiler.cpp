@@ -1,6 +1,5 @@
-#include "dyf/RHI/Shader.h"
+#include "dyf/Extends/ShaderCompiler.h"
 
-#ifdef DY_SHADER_COMPILER_ENABLED
 #include <climits>
 #include <mutex>
 
@@ -8,26 +7,12 @@
 #include <glslang/Public/ShaderLang.h>
 #include <SPIRV/GlslangToSpv.h>
 #include <StandAlone/DirStackFileIncluder.h>
-#endif
 
 namespace dyf::RHI
 {
-bool IsShaderCompilerAvailable() noexcept
-{
-#ifdef DY_SHADER_COMPILER_ENABLED
-    return true;
-#else
-    return false;
-#endif
-}
-
 ShaderCompileResult CompileShader(const ShaderCompileDesc& desc)
 {
     ShaderCompileResult result;
-#ifndef DY_SHADER_COMPILER_ENABLED
-    (void)desc;
-    result.diagnostics = "Shader compilation requires a Vulkan engine built with DY_ENABLE_SHADER_COMPILER=ON.";
-#else
     EShLanguage stage;
     switch(desc.stage)
     {
@@ -125,7 +110,6 @@ ShaderCompileResult CompileShader(const ShaderCompileDesc& desc)
     }
     result.binary.resize(words.size() * sizeof(words[0]));
     std::memcpy(result.binary.data(), words.data(), result.binary.size());
-#endif
     return result;
 }
 }

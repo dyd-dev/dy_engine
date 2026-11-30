@@ -8,8 +8,6 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
-#include <string>
-#include <utility>
 #include <vector>
 
 namespace RHI = dyf::RHI;
@@ -17,24 +15,12 @@ namespace Platform = dyf::Platform;
 
 int main()
 {
-    // 예제 폴더에서 실행한다. 컴파일러가 포함된 엔진은 GLSL을 컴파일하고, 그 외에는 .bin을 읽는다.
-    const auto loadShader = [](dyf::RHI::ShaderStage stage, const char* sourcePath, const char* binaryPath)
+    // 예제 폴더에서 실행한다. 빌드가 연결한 백엔드의 .bin을 준비한다.
+    const auto loadShader = [](const char* path)
     {
-        bool compile = dyf::RHI::IsShaderCompilerAvailable();
-        const char* path = compile ? sourcePath : binaryPath;
         std::ifstream file(path, std::ios::binary);
-        if(!file && compile)
-        {
-            compile = false;
-            path = binaryPath;
-            file.open(path, std::ios::binary);
-        }
-        if(!file) { std::fprintf(stderr, "Cannot open shader: %s\n", path); return std::vector<uint8_t>{}; }
-        const std::string data{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-        if(!compile) return std::vector<uint8_t>(data.begin(), data.end());
-        auto result = dyf::RHI::CompileShader({stage, data, "main", sourcePath});
-        if(!result.diagnostics.empty()) std::fprintf(stderr, "%s\n", result.diagnostics.c_str());
-        return std::move(result.binary);
+        if(!file) std::fprintf(stderr, "Cannot open shader: %s\n", path);
+        return std::vector<uint8_t>{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
     };
 #ifdef DY_EXAMPLE_METAL
     constexpr const char* computeEntry = "computeMain";
@@ -49,16 +35,11 @@ int main()
     constexpr const char* display_vertexEntry = "main";
     constexpr const char* display_fragmentEntry = "main";
 #endif
-    const auto computeBinary = loadShader(dyf::RHI::ShaderStage::Compute,
-        "Shaders/compute.glsl", "Shaders/compute.bin");
-    const auto vertexBinary = loadShader(dyf::RHI::ShaderStage::Vertex,
-        "Shaders/vertex.glsl", "Shaders/vertex.bin");
-    const auto fragmentBinary = loadShader(dyf::RHI::ShaderStage::Fragment,
-        "Shaders/fragment.glsl", "Shaders/fragment.bin");
-    const auto display_vertexBinary = loadShader(dyf::RHI::ShaderStage::Vertex,
-        "Shaders/display_vertex.glsl", "Shaders/display_vertex.bin");
-    const auto display_fragmentBinary = loadShader(dyf::RHI::ShaderStage::Fragment,
-        "Shaders/display_fragment.glsl", "Shaders/display_fragment.bin");
+    const auto computeBinary = loadShader("Shaders/compute.bin");
+    const auto vertexBinary = loadShader("Shaders/vertex.bin");
+    const auto fragmentBinary = loadShader("Shaders/fragment.bin");
+    const auto display_vertexBinary = loadShader("Shaders/display_vertex.bin");
+    const auto display_fragmentBinary = loadShader("Shaders/display_fragment.bin");
     if(computeBinary.empty() || vertexBinary.empty() || fragmentBinary.empty() ||
         display_vertexBinary.empty() || display_fragmentBinary.empty()) return 1;
 

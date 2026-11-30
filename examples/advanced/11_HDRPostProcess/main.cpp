@@ -1,8 +1,6 @@
 #include "dyf/Platform/Window.h"
 #include "dyf/RHI.h"
 #include <cstdio>
-#include <string>
-#include <utility>
 
 #include <iterator>
 #include <fstream>
@@ -21,24 +19,12 @@ struct alignas(16) Params {
 };
 
 int main() {
-    // 예제 폴더에서 실행한다. 컴파일러가 포함된 엔진은 GLSL을 컴파일하고, 그 외에는 .bin을 읽는다.
-    const auto loadShader = [](dyf::RHI::ShaderStage stage, const char* sourcePath, const char* binaryPath)
+    // 예제 폴더에서 실행한다. 빌드가 연결한 백엔드의 .bin을 준비한다.
+    const auto loadShader = [](const char* path)
     {
-        bool compile = dyf::RHI::IsShaderCompilerAvailable();
-        const char* path = compile ? sourcePath : binaryPath;
         std::ifstream file(path, std::ios::binary);
-        if(!file && compile)
-        {
-            compile = false;
-            path = binaryPath;
-            file.open(path, std::ios::binary);
-        }
-        if(!file) { std::fprintf(stderr, "Cannot open shader: %s\n", path); return std::vector<uint8_t>{}; }
-        const std::string data{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-        if(!compile) return std::vector<uint8_t>(data.begin(), data.end());
-        auto result = dyf::RHI::CompileShader({stage, data, "main", sourcePath});
-        if(!result.diagnostics.empty()) std::fprintf(stderr, "%s\n", result.diagnostics.c_str());
-        return std::move(result.binary);
+        if(!file) std::fprintf(stderr, "Cannot open shader: %s\n", path);
+        return std::vector<uint8_t>{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
     };
 
     Params params;
@@ -63,11 +49,11 @@ int main() {
 
     (void)device.CreateSwapchain(swap);
 
-    const auto vertexBinary = loadShader(ShaderStage::Vertex, "Shaders/vertex.glsl", "Shaders/vertex.bin");
-    const auto sceneBinary = loadShader(ShaderStage::Fragment, "Shaders/scene.glsl", "Shaders/scene.bin");
-    const auto brightBinary = loadShader(ShaderStage::Fragment, "Shaders/bright.glsl", "Shaders/bright.bin");
-    const auto blurBinary = loadShader(ShaderStage::Fragment, "Shaders/blur.glsl", "Shaders/blur.bin");
-    const auto tonemapBinary = loadShader(ShaderStage::Fragment, "Shaders/tonemap.glsl", "Shaders/tonemap.bin");
+    const auto vertexBinary = loadShader("Shaders/vertex.bin");
+    const auto sceneBinary = loadShader("Shaders/scene.bin");
+    const auto brightBinary = loadShader("Shaders/bright.bin");
+    const auto blurBinary = loadShader("Shaders/blur.bin");
+    const auto tonemapBinary = loadShader("Shaders/tonemap.bin");
 #ifdef DY_EXAMPLE_METAL
     constexpr const char* vertexEntryPoint = "vertexMain";
     constexpr const char* sceneEntryPoint = "fragmentMain";

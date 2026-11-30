@@ -1,8 +1,6 @@
 #include "dyf/Platform/Window.h"
 #include "dyf/RHI.h"
 #include <cstdio>
-#include <string>
-#include <utility>
 
 #include <fstream>
 #include <iterator>
@@ -15,39 +13,27 @@ using namespace dyf::RHI;
 
 int main()
 {
-    // 예제 폴더에서 실행한다. 컴파일러가 포함된 엔진은 GLSL을 컴파일하고, 그 외에는 .bin을 읽는다.
-    const auto loadShader = [](dyf::RHI::ShaderStage stage, const char* sourcePath, const char* binaryPath)
+    // 예제 폴더에서 실행한다. 빌드가 연결한 백엔드의 .bin을 준비한다.
+    const auto loadShader = [](const char* path)
     {
-        bool compile = dyf::RHI::IsShaderCompilerAvailable();
-        const char* path = compile ? sourcePath : binaryPath;
         std::ifstream file(path, std::ios::binary);
-        if(!file && compile)
-        {
-            compile = false;
-            path = binaryPath;
-            file.open(path, std::ios::binary);
-        }
-        if(!file) { std::fprintf(stderr, "Cannot open shader: %s\n", path); return std::vector<uint8_t>{}; }
-        const std::string data{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-        if(!compile) return std::vector<uint8_t>(data.begin(), data.end());
-        auto result = dyf::RHI::CompileShader({stage, data, "main", sourcePath});
-        if(!result.diagnostics.empty()) std::fprintf(stderr, "%s\n", result.diagnostics.c_str());
-        return std::move(result.binary);
+        if(!file) std::fprintf(stderr, "Cannot open shader: %s\n", path);
+        return std::vector<uint8_t>{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
     };
 
-    const auto generateBinary = loadShader(dyf::RHI::ShaderStage::Compute, "Shaders/generate.glsl", "Shaders/generate.bin");
+    const auto generateBinary = loadShader("Shaders/generate.bin");
 #ifdef DY_EXAMPLE_METAL
     const char* generateEntry="generateArguments";
 #else
     const char* generateEntry="main";
 #endif
-    const auto vertexBinary = loadShader(dyf::RHI::ShaderStage::Vertex, "Shaders/vertex.glsl", "Shaders/vertex.bin");
+    const auto vertexBinary = loadShader("Shaders/vertex.bin");
 #ifdef DY_EXAMPLE_METAL
     const char* vertexEntry="vertexMain";
 #else
     const char* vertexEntry="main";
 #endif
-    const auto fragmentBinary = loadShader(dyf::RHI::ShaderStage::Fragment, "Shaders/fragment.glsl", "Shaders/fragment.bin");
+    const auto fragmentBinary = loadShader("Shaders/fragment.bin");
 #ifdef DY_EXAMPLE_METAL
     const char* fragmentEntry="fragmentMain";
 #else
