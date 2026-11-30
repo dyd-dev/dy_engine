@@ -1,4 +1,4 @@
-#include "../../examples/HostedExample.h"
+#include "dyf/Platform/Window.h"
 #include "dyf/Extends/Tracy.h"
 #include "dyf/Extends/RenderDoc.h"
 #include "dyf/Extends/AdvancedRendering.h"
@@ -200,7 +200,7 @@ int main(int argc, char** argv)
         ArenaModels characters(scene, assets, actorCount, loadOptions);
         characters.Update(actors, 0);
 
-        DY_EXAMPLE_WINDOW(window, 1920, 1080, "EMBERKEEP / The Sunken Courtyard");
+        dyf::Platform::Window window(1920, 1080, "EMBERKEEP / The Sunken Courtyard");
 #ifdef DY_PROFILER_TRACING_ENABLED
         TracyAdapter tracy;
 #endif
@@ -354,7 +354,7 @@ int main(int argc, char** argv)
             while(measured.size() < benchmarkFrames)
             {
                 window.PollEvents();
-                if(!dy_examples::ExampleRunning(window) || dy_examples::ExampleInput(window).WasPressed(Key::Escape))
+                if(!window.IsRunning() || window.GetInput().WasPressed(Key::Escape))
                     throw std::runtime_error("Arena benchmark interrupted before all submissions completed.");
                 const auto size = window.GetFramebufferSize();
                 if(window.GetHandle() != benchmarkWindow || window.GetSurfaceGeneration() != benchmarkSurfaceGeneration ||
@@ -535,12 +535,11 @@ int main(int argc, char** argv)
             return 0;
         }
 
-        while(dy_examples::ExampleRunning(window) && (!frameLimit || submitted < frameLimit))
+        while(window.IsRunning() && (!frameLimit || submitted < frameLimit))
         {
             window.PollEvents();
-            if(!dy_examples::BeginExampleFrame(window)) break;
-            const auto& input = dy_examples::ExampleInput(window);
-            if(!dy_examples::ExampleRunning(window)) break;
+            const auto& input = window.GetInput();
+            if(!window.IsRunning()) break;
             const auto nativeWindow = window.GetHandle();
             if(renderer && (nativeWindowChanged || nativeWindow != rendererWindow ||
                 window.GetSurfaceGeneration() != rendererSurfaceGeneration))
@@ -609,7 +608,7 @@ int main(int argc, char** argv)
                 {Key::Equal,"Zoom in",false,true,Group::Camera,true},
                 {Key::Minus,"Zoom out",false,true,Group::Camera,true}
             });
-            if(hud.Pressed(Key::Escape)) {dy_examples::RequestExampleClose(window);break;}
+            if(hud.Pressed(Key::Escape)) {window.RequestClose();break;}
             if(hud.Pressed(Key::F1)) hud.ToggleControls();
             if(profiler != hud.IsProfilerVisible()) comparison.Cancel("profiler changed");
             profiler=hud.IsProfilerVisible();

@@ -1,4 +1,4 @@
-#include "../../examples/HostedExample.h"
+#include "dyf/Platform/Window.h"
 #include "dyf/Extends/Tracy.h"
 #include "dyf/Extends/RenderDoc.h"
 #include "dyf/Camera.h"
@@ -288,7 +288,7 @@ void BenchmarkSummary(std::ostream& output, const char* name, std::vector<double
 }
 
 static showcase::CinematicTask RunCinematic(int argc, char** argv,
-    std::unique_ptr<dy_examples::ExampleWindowLease>* sequenceWindow=nullptr, bool advanceWhenFinished=false,
+    std::unique_ptr<dyf::Platform::Window>* sequenceWindow=nullptr, bool advanceWhenFinished=false,
     std::unique_ptr<dyf::RHI::IDevice>* sequenceDevice=nullptr, showcase::PresentationPlayback* playback=nullptr)
 {
     try
@@ -682,12 +682,12 @@ static showcase::CinematicTask RunCinematic(int argc, char** argv,
         std::fprintf(stderr, "Loading environment: %s\n", model.path.c_str());
         ModelAssetID environmentAsset=ModelAssetID::Invalid;
         if(sequenceWindow && !*sequenceWindow)
-            *sequenceWindow=std::make_unique<dy_examples::ExampleWindowLease>(
+            *sequenceWindow=std::make_unique<dyf::Platform::Window>(
                 render1080p ? 1920u : profile.Width(),render1080p ? 1080u : profile.Height(),"DYF / Preparing presentation");
         if(sequenceWindow && *sequenceWindow)
         {
             // Keep the persistent window responsive while the next asset is decoded on the CPU.
-            auto& loadingWindow=(*sequenceWindow)->Get();
+            auto& loadingWindow=**sequenceWindow;
             const std::string loadingTitle="DYF / Loading "+scenePreset;
             loadingWindow.SetTitle(loadingTitle.c_str());
             auto loading=std::async(std::launch::async,[&] {
@@ -697,16 +697,16 @@ static showcase::CinematicTask RunCinematic(int argc, char** argv,
             while(loading.wait_for(std::chrono::milliseconds(10))!=std::future_status::ready)
             {
                 loadingWindow.PollEvents();
-                if(dy_examples::ExampleInput(loadingWindow).WasPressed(Key::Escape))
-                    dy_examples::RequestExampleClose(loadingWindow);
-                if(!dy_examples::BeginExampleFrame(loadingWindow) || !dy_examples::ExampleRunning(loadingWindow))
+                if(loadingWindow.GetInput().WasPressed(Key::Escape))
+                    loadingWindow.RequestClose();
+                if(!loadingWindow.IsRunning())
                 {
                     closing=true;
                     loadingWindow.SetTitle("DYF / Closing after asset decode");
                 }
             }
             loadingWindow.PollEvents();
-            if(closing || !dy_examples::ExampleRunning(loadingWindow)) co_return 0;
+            if(closing || !loadingWindow.IsRunning()) co_return 0;
             if(!loading.get()) co_return 1;
         }
         else if(!LoadModelAsset(scene,model.path,model.loadOptions,&environmentAsset)) co_return 1;
@@ -1009,12 +1009,12 @@ static showcase::CinematicTask RunCinematic(int argc, char** argv,
         const uint32_t divisor = benchmarkHalfResolution ? 2u : 1u;
         const uint32_t renderWidth = (render1080p ? 1920u : profile.Width()) / divisor;
         const uint32_t renderHeight = (render1080p ? 1080u : profile.Height()) / divisor;
-        std::unique_ptr<dy_examples::ExampleWindowLease> localWindow;
+        std::unique_ptr<dyf::Platform::Window> localWindow;
         auto& windowLease=sequenceWindow ? *sequenceWindow : localWindow;
         const char* windowTitle=night ? "dy_engine / Bistro Night - Space pause | R restart | Tab free camera" :
             "dy_engine / Cinematic Showcase - Space pause | R restart | Tab free camera";
-        if(!windowLease) windowLease=std::make_unique<dy_examples::ExampleWindowLease>(renderWidth,renderHeight,windowTitle);
-        auto& window=windowLease->Get();
+        if(!windowLease) windowLease=std::make_unique<dyf::Platform::Window>(renderWidth,renderHeight,windowTitle);
+        auto& window=*windowLease;
         window.SetTitle(windowTitle);
 #ifdef DY_PROFILER_TRACING_ENABLED
         dyf::TracyAdapter tracy;
@@ -1312,7 +1312,7 @@ static showcase::CinematicTask RunCinematic(int argc, char** argv,
                 if(nativeWindowChanged || window.GetHandle() != rendererWindow ||
                     window.GetSurfaceGeneration() != rendererSurfaceGeneration)
                     throw std::runtime_error("Benchmark native surface changed; restart the measurement on the new surface.");
-                if(!dy_examples::ExampleRunning(window) || dy_examples::ExampleInput(window).WasPressed(Key::Escape))
+                if(!window.IsRunning() || window.GetInput().WasPressed(Key::Escape))
                     throw std::runtime_error("Benchmark interrupted before all measured submissions completed.");
                 const auto size = window.GetFramebufferSize();
                 if(window.IsMinimized() || size.width <= 0 || size.height <= 0)
@@ -1652,7 +1652,7 @@ static showcase::CinematicTask RunCinematic(int argc, char** argv,
             co_return 0;
         }
 
-        while(dy_examples::ExampleRunning(window))
+        while(window.IsRunning())
         {
             if(playback && playback->activate)
             {
@@ -1679,9 +1679,8 @@ static showcase::CinematicTask RunCinematic(int argc, char** argv,
                 std::fprintf(stderr,"Presentation active: %s (prepared scene, no reload).\n",scenePreset.c_str());
             }
             window.PollEvents();
-            if(!dy_examples::BeginExampleFrame(window)) break;
-            const auto& input = dy_examples::ExampleInput(window);
-            if(!dy_examples::ExampleRunning(window)) break;
+            const auto& input = window.GetInput();
+            if(!window.IsRunning()) break;
             const auto nativeWindow = window.GetHandle();
             if(renderer && (nativeWindowChanged || nativeWindow != rendererWindow ||
                 window.GetSurfaceGeneration() != rendererSurfaceGeneration))
@@ -1790,7 +1789,7 @@ static showcase::CinematicTask RunCinematic(int argc, char** argv,
                 {Key::E,"Move up",false,freeCamera,Group::Camera,true},
                 {Key::LeftShift,"Move faster",false,freeCamera,Group::Camera,true}
             },!presentationAutomatic,!(playback && playback->preloading));
-            if(hud.Pressed(Key::Escape)) {dy_examples::RequestExampleClose(window);break;}
+            if(hud.Pressed(Key::Escape)) {window.RequestClose();break;}
             if(hadProfiler!=hud.IsProfilerVisible() || hadPanel!=hud.IsPanelOpen()) comparison.Cancel("HUD changed");
             if(presentationAutomatic && hadProfiler!=hud.IsProfilerVisible())
                 presentationAutomatic=false;
@@ -2346,7 +2345,7 @@ int main(int argc, char** argv)
     }
     try
     {
-        std::unique_ptr<dy_examples::ExampleWindowLease> window;
+        std::unique_ptr<dyf::Platform::Window> window;
         std::unique_ptr<dyf::RHI::IDevice> device;
         const char* scenes[]={"exterior","interior","emerald"};
         std::array<showcase::PresentationPlayback,3> playback;
@@ -2375,7 +2374,7 @@ int main(int argc, char** argv)
         }
         unsigned current=0;
         playback[current].activate=true;
-        while(dy_examples::ExampleRunning(window->Get()))
+        while(window->IsRunning())
         {
             const auto step=tasks[current].Resume();
             if(tasks[current].Done())

@@ -1,4 +1,4 @@
-#include "../../examples/HostedExample.h"
+#include "dyf/Platform/Window.h"
 #include "dyf/Extends/Tracy.h"
 #include "dyf/Extends/RenderDoc.h"
 #include "dyf/Camera.h"
@@ -76,7 +76,7 @@ int main(int argc,char** argv) try
         }
         else throw std::runtime_error("Unknown or incomplete option; use --help.");
     }
-    DY_EXAMPLE_WINDOW(window, 1280,720,"GPU Culling / 4 frustum | U GPU/CPU | L LOD | O HiZ | Space pause | F11 profiler");
+    dyf::Platform::Window window(1280,720,"GPU Culling / 4 frustum | U GPU/CPU | L LOD | O HiZ | Space pause | F11 profiler");
 #ifdef DY_PROFILER_TRACING_ENABLED
     dyf::TracyAdapter tracy;
 #endif
@@ -153,11 +153,10 @@ int main(int argc,char** argv) try
     using Group=showcase::ControlGroup;
     double time=0,reportTime=0;uint32_t submitted=0,reportFrames=0;
     bool paused=false,ready=false;
-    while(dy_examples::ExampleRunning(window) && (!frameLimit || submitted<frameLimit))
+    while(window.IsRunning() && (!frameLimit || submitted<frameLimit))
     {
         window.PollEvents();
-        if(!dy_examples::BeginExampleFrame(window)) break;
-        if(!dy_examples::ExampleRunning(window)) break;
+        if(!window.IsRunning()) break;
         const auto nativeWindow=window.GetHandle();
         if(renderer && (nativeWindowChanged || nativeWindow!=rendererWindow ||
             window.GetSurfaceGeneration()!=rendererSurfaceGeneration))
@@ -191,7 +190,7 @@ int main(int argc,char** argv) try
             {Key::L,"Indexed LOD",applied.enableLod,true,Group::Render},
             {Key::O,"Hi-Z occlusion",applied.enableOcclusionCulling,gpuAvailable,Group::Render}
         });
-        if(hud.Pressed(Key::Escape)) {dy_examples::RequestExampleClose(window);break;}
+        if(hud.Pressed(Key::Escape)) {window.RequestClose();break;}
 #ifdef DY_RENDERDOC_ENABLED
         if(hud.Pressed(Key::F12)) (void)dyf::RenderDocCapture::TriggerNextFrame();
 #endif
