@@ -13,10 +13,10 @@
 using namespace dyf::RHI;
 
 struct alignas(16) Params {
-    float sizeTime[4] = {960, 640, 0, 0};
-    float settings[4] = {1, .45f, .8f, .9f};
-    float jitter[4] = {};
-    float extra[4] = {};
+    float screenSize[2] = {};
+    float time = 0;
+    uint32_t lightCount = 64;
+    float exposure = 1;
 };
 
 int main() {
@@ -54,7 +54,6 @@ int main() {
     if(vertexBinary.empty() || clusterBinary.empty() || lightingBinary.empty()) return 1;
 
     Params params;
-    params.extra[2] = 64;
     dyf::Platform::Window window(960, 640, "Advanced / 09_ClusteredLighting");
 
     DeviceDesc deviceDesc;
@@ -152,9 +151,9 @@ int main() {
 
         const auto dimensions = backbuffer->GetDesc();
 
-        params.sizeTime[0] = float(dimensions.width);
-        params.sizeTime[1] = float(dimensions.height);
-        params.sizeTime[2] = float(frame) / 60.0f;
+        params.screenSize[0] = float(dimensions.width);
+        params.screenSize[1] = float(dimensions.height);
+        params.time = float(frame) / 60.0f;
 
         dyf::RHI::ResourceScope frameResources(device);
         auto* commands = frameResources.Keep(device.AcquireCommandList());

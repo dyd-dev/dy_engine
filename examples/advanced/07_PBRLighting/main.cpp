@@ -12,10 +12,10 @@
 using namespace dyf::RHI;
 
 struct alignas(16) Params {
-    float sizeTime[4] = {960, 640, 0, 0};
-    float settings[4] = {1, .45f, .8f, .9f};
-    float jitter[4] = {};
-    float extra[4] = {};
+    float screenSize[2] = {};
+    float exposure = 1;
+    float roughness = .45f;
+    float metallic = .8f;
 };
 
 int main() {
@@ -79,15 +79,13 @@ int main() {
     auto lightingPipeline = resources.Keep(device.CreateGraphicsPipeline(lightingDesc));
 
     uint32_t imageWidth = 0, imageHeight = 0;
-    uint64_t frame = 0;
     while (window.IsRunning()) {
         window.PollEvents();
         if (!window.IsRunning()) break;
         if (!device.BeginFrame()) continue;
         auto backbuffer = device.GetBackBuffer();
-        params.sizeTime[0] = float(backbuffer->GetDesc().width);
-        params.sizeTime[1] = float(backbuffer->GetDesc().height);
-        params.sizeTime[2] = float(frame) / 60.f;
+        params.screenSize[0] = float(backbuffer->GetDesc().width);
+        params.screenSize[1] = float(backbuffer->GetDesc().height);
 
         const auto dimensions = backbuffer->GetDesc();
         imageWidth = dimensions.width;
@@ -120,7 +118,6 @@ int main() {
         (void)device.Submit(&commands, 1);
 
         (void)device.Present();
-        ++frame;
     }
     (void)device.WaitIdle();
 }

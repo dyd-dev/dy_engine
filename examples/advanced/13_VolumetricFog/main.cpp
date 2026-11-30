@@ -14,10 +14,12 @@
 using namespace dyf::RHI;
 
 struct alignas(16) Params {
-    float sizeTime[4] = {960, 640, 0, 0};
-    float settings[4] = {1, .45f, .8f, .9f};
-    float jitter[4] = {};
-    float extra[4] = {};
+    float screenSize[2] = {};
+    float time = 0;
+    float exposure = 1;
+    float density = .22f;
+    float heightFalloff = .7f;
+    uint32_t stepCount = 64;
 };
 
 int main() {
@@ -42,9 +44,6 @@ int main() {
     };
 
     Params params;
-    params.extra[0] = .22f;
-    params.extra[1] = 64;
-    params.settings[1] = .7f;
     dyf::Platform::Window window(960, 640, "Advanced / 13_VolumetricFog");
 
     DeviceDesc deviceDesc;
@@ -171,9 +170,9 @@ int main() {
             fogSet = imageResources->Keep(device.CreateResourceSet({fogPipeline, fogSetBindings.data(), uint32_t(fogSetBindings.size())}));
         }
 
-        params.sizeTime[0] = float(imageWidth);
-        params.sizeTime[1] = float(imageHeight);
-        params.sizeTime[2] = float(frame) / 60.0f;
+        params.screenSize[0] = float(imageWidth);
+        params.screenSize[1] = float(imageHeight);
+        params.time = float(frame) / 60.0f;
 
         dyf::RHI::ResourceScope frameResources(device);
         auto* commands = frameResources.Keep(device.AcquireCommandList());

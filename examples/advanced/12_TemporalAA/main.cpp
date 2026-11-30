@@ -12,10 +12,13 @@
 
 using namespace dyf::RHI;
 struct alignas(16) Params {
-    float sizeTime[4] = {960, 640, 0, 0};
-    float settings[4] = {1, .45f, .8f, .9f};
-    float jitter[4] = {};
-    float extra[4] = {};
+    float screenSize[2] = {};
+    float time = 0;
+    float previousTime = 0;
+    float jitter[2] = {};
+    float previousJitter[2] = {};
+    float historyWeight = .9f;
+    float historyValid = 0;
 };
 
 int main() {
@@ -214,15 +217,15 @@ int main() {
                 {presentPipeline, present1Bindings.data(), uint32_t(present1Bindings.size())}));
         }
 
-        params.sizeTime[0] = float(imageWidth);
-        params.sizeTime[1] = float(imageHeight);
-        params.sizeTime[2] = float(frame) / 60.0f;
+        params.screenSize[0] = float(imageWidth);
+        params.screenSize[1] = float(imageHeight);
+        params.time = float(frame) / 60.0f;
 
         const bool historyValid = !initializeImages;
-        params.extra[0] = historyValid ? 1.0f : 0.0f;
-        params.extra[3] = historyValid ? previousTime : params.sizeTime[2];
-        params.jitter[2] = historyValid ? previousJitter[0] : 0;
-        params.jitter[3] = historyValid ? previousJitter[1] : 0;
+        params.historyValid = historyValid ? 1.0f : 0.0f;
+        params.previousTime = historyValid ? previousTime : params.time;
+        params.previousJitter[0] = historyValid ? previousJitter[0] : 0;
+        params.previousJitter[1] = historyValid ? previousJitter[1] : 0;
         // Halton(2, 3) 수열의 첫 여덟 위치를 반복한다.
         constexpr float sampleOffsets[8][2] = {
             {0, -1.f/6}, {-.25f, 1.f/6}, {.25f, -7.f/18}, {-.375f, -1.f/18},
@@ -341,7 +344,7 @@ int main() {
         (void)commands->Close();
         (void)device.Submit(&commands, 1);
         initializeImages = false;
-        previousTime = params.sizeTime[2];
+        previousTime = params.time;
         previousJitter[0] = params.jitter[0];
         previousJitter[1] = params.jitter[1];
 

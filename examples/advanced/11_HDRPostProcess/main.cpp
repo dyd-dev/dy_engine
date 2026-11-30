@@ -14,10 +14,11 @@
 using namespace dyf::RHI;
 
 struct alignas(16) Params {
-    float sizeTime[4] = {960, 640, 0, 0};
-    float settings[4] = {1, .45f, .8f, .9f};
-    float jitter[4] = {};
-    float extra[4] = {};
+    float screenSize[2] = {};
+    float exposure = 1;
+    float threshold = 1;
+    float bloomStrength = .35f;
+    float emissiveIntensity = 12;
 };
 
 int main() {
@@ -42,9 +43,6 @@ int main() {
     };
 
     Params params;
-    params.settings[1] = 1;
-    params.settings[2] = .35f;
-    params.extra[0] = 12;
     dyf::Platform::Window window(960, 640, "Advanced / 11_HDRPostProcess");
 
     DeviceDesc deviceDesc;
@@ -190,7 +188,6 @@ int main() {
     ResourceSetHandle blurSet = nullptr;
     ResourceSetHandle tonemapSet = nullptr;
 
-    uint64_t frame = 0;
 
     while (window.IsRunning()) {
         window.PollEvents();
@@ -246,9 +243,8 @@ int main() {
             tonemapSet = imageResources->Keep(device.CreateResourceSet({tonemapPipeline, tonemapSetBindings.data(), uint32_t(tonemapSetBindings.size())}));
         }
 
-        params.sizeTime[0] = float(imageWidth);
-        params.sizeTime[1] = float(imageHeight);
-        params.sizeTime[2] = float(frame) / 60.0f;
+        params.screenSize[0] = float(imageWidth);
+        params.screenSize[1] = float(imageHeight);
 
         dyf::RHI::ResourceScope frameResources(device);
         auto* commands = frameResources.Keep(device.AcquireCommandList());
@@ -344,7 +340,6 @@ int main() {
         (void)device.Submit(&commands, 1);
 
         initializeImages = false;
-        ++frame;
 
         (void)device.Present();
     }
