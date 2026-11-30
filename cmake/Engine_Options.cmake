@@ -34,7 +34,7 @@ option(DY_EXTEND_ADVANCED_RENDERING "Build the optional AdvancedRendering extens
 # Examples and Showcase.
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     option(DY_BUILD_EXAMPLES "Build the self-contained dyf and RHI examples." OFF)
-    option(DY_BUILD_SHOWCASE "Build the presentation scenes and prepare their assets." "${DY_BUILD_EXAMPLES}")
+    option(DY_BUILD_SHOWCASE "Build the presentation scenes and prepare their assets." OFF)
 endif()
 if(DY_BUILD_SHOWCASE)
     set(DY_EXTEND_MODEL ON CACHE BOOL "Build the optional Model extension." FORCE)
