@@ -276,6 +276,7 @@ cmake --build build --config Release --target DyCanvasApp
 | Dear ImGui | `DY_EXTEND_IMGUI=ON` | `dyf::ImGui` |
 | Tracy 프로파일링 | `DY_ENABLE_TRACY=ON` | `dyf::Tracy` |
 | RenderDoc 캡처 | `DY_ENABLE_RENDERDOC=ON` | `dyf::RenderDoc` |
+| Vulkan 런타임 GLSL 컴파일 | `DY_ENABLE_SHADER_COMPILER=ON` | `dyf::ShaderCompiler` |
 
 예를 들어 고급 렌더링은 `dyf::AdvancedRendering`을 링크하고 `<dyf/Extends/AdvancedRendering.h>`를 포함한 뒤, `Renderer::AddExtension`으로 프리셋 또는 필요한 모듈을 등록합니다. 헤더·초기화·설정 방법은 [모듈과 API 계층](https://dyd-dev.github.io/dy_engine/component/modules.html)을 참고하세요.
 
@@ -289,7 +290,7 @@ cmake --build build --config Release --target DyCanvasApp
 | Direct3D 12 | HLSL · `.hlsl` | `dxc` → DXIL |
 | Metal | Metal Shading Language · `.metal` | `xcrun metal` + `metallib` → Metal 라이브러리 |
 
-`dy_compile_shader` 빌드 헬퍼는 [CompileShaders.cmake](cmake/CompileShaders.cmake), 바인딩·정점 입력 규약은 [Renderer 셰이더와 외부 입력 준비](https://dyd-dev.github.io/dy_engine/component/renderer-inputs.html)에서 확인할 수 있습니다. 런타임 GLSL 컴파일은 Vulkan에서 `DY_ENABLE_SHADER_COMPILER=ON`으로 빌드했을 때 제공되는 별도 기능입니다.
+`dy_compile_shader` 빌드 헬퍼는 [CompileShaders.cmake](cmake/CompileShaders.cmake), 바인딩·정점 입력 규약은 [Renderer 셰이더와 외부 입력 준비](https://dyd-dev.github.io/dy_engine/component/renderer-inputs.html)에서 확인할 수 있습니다. 런타임 GLSL 컴파일은 Vulkan에서 `DY_ENABLE_SHADER_COMPILER=ON`으로 빌드한 뒤 `dyf::ShaderCompiler`를 링크하고 `<dyf/Extends/ShaderCompiler.h>`를 포함해 사용합니다.
 
 ## CMake 옵션
 
