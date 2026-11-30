@@ -5,6 +5,10 @@ out*/
 .vscode/
 .idea/
 
+# Local tool state in dot folders; .github/ is shared
+.*/
+!.github/
+
 *.sln
 *.slnx
 
