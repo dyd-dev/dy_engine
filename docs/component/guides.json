@@ -78,13 +78,8 @@
             ],
             [
               "USE_VULKAN",
-              "Windows: OFF / Linux·Android: ON",
-              "Vulkan 백엔드를 빌드합니다. Linux·Android에서는 자동으로 선택됩니다."
-            ],
-            [
-              "USE_METAL",
-              "Apple: ON / 그 외: OFF",
-              "Apple 플랫폼에서 자동으로 선택됩니다. Windows에서 ON을 요청하면 구성에 실패합니다."
+              "Windows: OFF",
+              "Windows의 Vulkan 백엔드를 빌드합니다. Linux·Android는 옵션 없이 Vulkan을 사용합니다."
             ],
             [
               "DY_BUILD_EXAMPLES",

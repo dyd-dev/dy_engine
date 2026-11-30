@@ -300,9 +300,8 @@ cmake --build build --config Release --target DyCanvasApp
 
 | 옵션 | 기본값 | 설명 |
 | --- | --- | --- |
-| `USE_VULKAN` | Windows: `OFF` | Windows에서 Vulkan 선택. Linux·Android에서는 자동 활성화 |
+| `USE_VULKAN` | Windows: `OFF` | Windows에서 Vulkan 선택. Linux·Android는 옵션 없이 Vulkan 사용 |
 | `USE_D3D12` | Windows: `OFF` | Windows에서 Direct3D 12 선택. Vulkan과 동시 선택 불가 |
-| `USE_METAL` | Apple: `ON` | macOS·iOS에서 자동 선택 |
 | `DY_BUILD_EXAMPLES` | `OFF` | 최상위 빌드에서 단독 예제 타깃 추가 |
 | `DY_BUILD_SHOWCASE` | `DY_BUILD_EXAMPLES` 값 | 발표용 장면과 에셋 준비, Model·AdvancedRendering 자동 활성화 |
 | `DY_EXTEND_MODEL` | `OFF` | 모델 로딩·애니메이션 확장 |
@@ -315,7 +314,7 @@ cmake --build build --config Release --target DyCanvasApp
 | `DY_ENABLE_SHADER_COMPILER` | `OFF` | Vulkan용 선택적 GLSL 컴파일러 내장. CMake 3.27 이상 필요 |
 | `DY_LINUX_WINDOW_SYSTEM` | `AUTO` | Linux 창 시스템: `AUTO`·`X11`·`WAYLAND` |
 
-세부 설정은 [Engine_Options.cmake](cmake/Engine_Options.cmake), 셰이더 컴파일러 옵션은 [CMakeLists.txt](CMakeLists.txt)를 기준으로 합니다.
+세부 설정은 [Engine_Options.cmake](cmake/Engine_Options.cmake)를 기준으로 합니다.
 
 </details>
 
