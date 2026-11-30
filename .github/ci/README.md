@@ -28,4 +28,4 @@ python -B .github/ci/ci.py --platform linux --phase build --build-dir build/ci
 
 플랫폼 값은 `linux`, `windows`, `macos`, `android`, `ios`입니다. `--config Debug|Release`로 빌드 구성을 선택하며 기본값은 Debug입니다. Windows는 `--api vulkan|d3d12`를 지정합니다. 로컬 hook은 설치하지 않습니다.
 
-문서 배포는 같은 workflow의 Pages 작업으로 유지합니다. main과 mobile-application push에서 `docs/`를 배포하며, 저장소 Pages Source는 GitHub Actions를 사용합니다.
+문서는 workflow가 아니라 저장소 Pages Source(main 브랜치의 `docs/`)로 배포합니다. `docs/.nojekyll`로 Jekyll 처리 없이 그대로 배포합니다.
