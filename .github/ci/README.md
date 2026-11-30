@@ -14,6 +14,8 @@
 
 모바일은 네이티브 예제 앱을 빌드합니다. 선택적 런타임 GLSL 컴파일러는 기본값 OFF를 사용합니다. 앱 실행이나 예제의 런타임 셰이더 로딩은 검사하지 않습니다.
 
+실행 사이에 Vulkan SDK, FetchContent 의존성 소스(`build/ci-deps`), Gradle 의존성과 ccache 컴파일 결과(`.ccache`, 잡별 400MB)를 캐시합니다. Windows는 Visual Studio 생성기가 컴파일러 런처를 지원하지 않아 ccache를 쓰지 않습니다.
+
 Android SDK·NDK·CMake 버전은 `android/app/build.gradle`에서 읽습니다. iOS는 기존 Xcode 프로젝트와 빌드 단계를 사용합니다. CI 전용 테스트 타깃이나 제품 소스 계측을 추가하지 않습니다.
 
 빌드 실패나 필수 빌드 도구 부족은 해당 작업 실패로 표시합니다.
