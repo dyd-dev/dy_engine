@@ -31,7 +31,7 @@ target_link_libraries(${BACKEND_NAME} PRIVATE
 )
 
 # RHI 구현은 공유하고 네이티브 화면 API만 플랫폼별로 연결한다.
-if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+if(IOS)
     target_link_libraries(${PROJECT_NAME} PRIVATE "-framework UIKit")
 else()
     target_link_libraries(${PROJECT_NAME} PRIVATE "-framework AppKit")

@@ -18,7 +18,7 @@ endif()
 
 add_executable(ShowcaseArena main.cpp)
 target_link_libraries(ShowcaseArena PRIVATE dyf::Model dyf::AdvancedRendering)
-if(ANDROID OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
+if(ANDROID OR IOS)
     target_compile_definitions(ShowcaseArena PRIVATE DY_ARENA_MOBILE=1)
 endif()
 set_target_properties(ShowcaseArena PROPERTIES

@@ -44,6 +44,6 @@ add_subdirectory(RHI/11_RenderGraph)
 
 add_subdirectory(advanced)
 
-if(ANDROID OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
+if(ANDROID OR IOS)
     dy_sync_example_assets()
 endif()

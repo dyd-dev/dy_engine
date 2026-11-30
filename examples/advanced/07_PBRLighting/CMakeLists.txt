@@ -14,7 +14,7 @@ endif()
 add_executable(AdvancedPBRLighting main.cpp)
 target_compile_features(AdvancedPBRLighting PRIVATE cxx_std_17)
 target_link_libraries(AdvancedPBRLighting PRIVATE dy_engine)
-target_compile_definitions(AdvancedPBRLighting PRIVATE "$<$<BOOL:${USE_METAL}>:DY_EXAMPLE_METAL>")
+target_compile_definitions(AdvancedPBRLighting PRIVATE "$<$<BOOL:${APPLE}>:DY_EXAMPLE_METAL>")
 
 include("${CMAKE_CURRENT_LIST_DIR}/../../../cmake/CompileShaders.cmake" OPTIONAL)
 if(COMMAND dy_example_shader)

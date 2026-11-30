@@ -2,7 +2,7 @@
 cmake_minimum_required(VERSION 3.20)
 project(DyfIOSExamples LANGUAGES CXX OBJCXX)
 
-if(NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+if(NOT IOS)
     message(FATAL_ERROR "Use the iOS Xcode project or configure with CMAKE_SYSTEM_NAME=iOS.")
 endif()
 set(DY_ENABLE_TRACY OFF CACHE BOOL "" FORCE)

@@ -14,7 +14,7 @@ endif()
 add_executable(RhiGraphicsPipeline main.cpp)
 target_compile_features(RhiGraphicsPipeline PRIVATE cxx_std_17)
 target_link_libraries(RhiGraphicsPipeline PRIVATE dy_engine)
-target_compile_definitions(RhiGraphicsPipeline PRIVATE "$<$<BOOL:${USE_METAL}>:DY_EXAMPLE_METAL>")
+target_compile_definitions(RhiGraphicsPipeline PRIVATE "$<$<BOOL:${APPLE}>:DY_EXAMPLE_METAL>")
 
 include("${CMAKE_CURRENT_LIST_DIR}/../../../cmake/CompileShaders.cmake" OPTIONAL)
 if(COMMAND dy_example_shader)

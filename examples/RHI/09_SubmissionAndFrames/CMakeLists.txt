@@ -14,7 +14,7 @@ endif()
 add_executable(RhiSubmissionAndFrames main.cpp)
 target_compile_features(RhiSubmissionAndFrames PRIVATE cxx_std_17)
 target_link_libraries(RhiSubmissionAndFrames PRIVATE dy_engine)
-target_compile_definitions(RhiSubmissionAndFrames PRIVATE "$<$<BOOL:${USE_METAL}>:DY_EXAMPLE_METAL>")
+target_compile_definitions(RhiSubmissionAndFrames PRIVATE "$<$<BOOL:${APPLE}>:DY_EXAMPLE_METAL>")
 
 include("${CMAKE_CURRENT_LIST_DIR}/../../../cmake/CompileShaders.cmake" OPTIONAL)
 if(COMMAND dy_example_shader)

@@ -14,7 +14,7 @@ endif()
 add_executable(AdvancedStencilMask main.cpp)
 target_compile_features(AdvancedStencilMask PRIVATE cxx_std_17)
 target_link_libraries(AdvancedStencilMask PRIVATE dy_engine)
-target_compile_definitions(AdvancedStencilMask PRIVATE "$<$<BOOL:${USE_METAL}>:DY_EXAMPLE_METAL>")
+target_compile_definitions(AdvancedStencilMask PRIVATE "$<$<BOOL:${APPLE}>:DY_EXAMPLE_METAL>")
 
 include("${CMAKE_CURRENT_LIST_DIR}/../../../cmake/CompileShaders.cmake" OPTIONAL)
 if(COMMAND dy_example_shader)
