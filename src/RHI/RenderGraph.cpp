@@ -1,10 +1,8 @@
-#include "../Platform/Profiler/CollectorInternal.h"
 #include <cstdio>
 #include "dyf/RHI/RenderGraph.h"
 #include "dyf/RHI/ICommandList.h"
 #include "dyf/RHI/IDevice.h"
 #include "Validation.h"
-#include "../Platform/Profiler/RhiProfiler.h"
 
 #include <algorithm>
 #include <atomic>
@@ -398,7 +396,7 @@ namespace dyf::RHI
         return true;
     }
 
-    bool RenderGraph::RecordPass(ICommandList* commands, uint32_t pass,uint64_t eventId) const
+    bool RenderGraph::RecordPass(ICommandList* commands, uint32_t pass) const
     {
         if(m_timestampQuery) commands->WriteTimestamp(m_timestampQuery,2+2*pass);
         if(m_passes[pass]->HasGlobalBarrier()) commands->GlobalBarrier();
@@ -406,41 +404,7 @@ namespace dyf::RHI
         const auto barrierCount = m_passBarrierOffsets[pass + 1] - firstBarrier;
         commands->ResourceBarrier(barrierCount ? m_passBarriers.data() + firstBarrier : nullptr,
             static_cast<uint32_t>(barrierCount));
-        if(!Platform::IsLiveCollectorEnabled())
-        {
-            if(!m_passes[pass]->Execute(commands))return false;
-        }
-        else
-        {
-            Platform::LiveEvent event;event.id=eventId;event.kind=Platform::LiveEventKind::CpuWork;
-            event.stage=Platform::LiveStage::CpuPrepare;event.arguments={pass,
-                static_cast<int64_t>(m_passes[pass]->GetReads().size()),static_cast<int64_t>(m_passes[pass]->GetWrites().size())};
-            event.arguments[4]=LiveRhiThreadToken();
-            const auto& name=m_passes[pass]->GetName();
-            for(size_t i=0;eventId&&i<name.size()&&i+1<sizeof(event.label);++i)event.label[i]=name[i];
-            event.beginNs=Platform::LiveNowNs();
-            bool executed=false;
-            try{executed=m_passes[pass]->Execute(commands);}
-            catch(...){event.endNs=Platform::LiveNowNs();event.outcome=Platform::LiveOutcome::Failed;commands->RecordLiveInfo(event);throw;}
-            event.endNs=Platform::LiveNowNs();event.outcome=executed?Platform::LiveOutcome::Observed:Platform::LiveOutcome::Failed;
-            commands->RecordLiveInfo(event);
-            if(!executed)return false;
-            const auto linkResource=[&](const RGResourceBinding& binding,bool write)
-            {
-                const auto& resource=m_resources[m_resourceIndices.at(binding.handle.id)];
-#ifdef DY_LIVE_PROFILING_ENABLED
-                const auto id=commands->m_liveDeferred->FindObject(resource.buffer?static_cast<const void*>(resource.buffer):resource.texture);
-#else
-                const auto id=Platform::FindLiveObject(resource.buffer?static_cast<const void*>(resource.buffer):resource.texture);
-#endif
-                commands->RecordLiveResourceLink(write?eventId:id,write?id:eventId);
-            };
-            if(eventId)
-            {
-                for(const auto& binding:m_passes[pass]->GetReads())linkResource(binding,false);
-                for(const auto& binding:m_passes[pass]->GetWrites())linkResource(binding,true);
-            }
-        }
+        if(!m_passes[pass]->Execute(commands)) return false;
 
         // Compile resolves aliases and duplicate declarations to one resource use.
         for(size_t index = m_passUseOffsets[pass]; index < m_passUseOffsets[pass + 1]; ++index)
@@ -461,13 +425,8 @@ namespace dyf::RHI
             return Fail("Compile must succeed before recording on an open command list outside rendering.");
         }
         if(!RecordBoundary(commands)) return false;
-        const bool live=Platform::IsLiveDetailEnabled(commands->m_liveDeferred->m_liveContext.frame);
-        std::vector<uint64_t> passEvents;
-        if(live){passEvents.resize(m_passes.size());for(auto& id:passEvents)id=Platform::AllocateLiveId();}
         for(uint32_t pass : m_executionOrder)
-            if(!RecordPass(commands,pass,live?passEvents[pass]:0))return false;
-        if(live)for(const auto& dependency:m_dependencies)
-            commands->RecordLiveResourceLink(passEvents[dependency.before],passEvents[dependency.after]);
+            if(!RecordPass(commands,pass))return false;
         commands->ResourceBarrier(m_finalBarriers.data(), static_cast<uint32_t>(m_finalBarriers.size()));
         if(m_timestampQuery) commands->WriteTimestamp(m_timestampQuery,1);
         return commands->CanRecordCommands();
@@ -478,27 +437,6 @@ namespace dyf::RHI
     {
         if(!device || !commandLists.empty() || !IsCompiled())
             return Fail("parallel recording requires a device, an empty output and an unchanged compiled graph.");
-        auto* liveState=device->GetLiveState();
-        const auto caller=Platform::GetLiveContext();
-        if(liveState&&caller.frame.device==liveState->device&&caller.frame.frame)
-        {device->PrepareLiveControls(caller.frame);device->CaptureLiveGraphParallel(caller.frame);}
-        // Boundary, passes and an empty final list belong to this actual recording operation.
-        Platform::LiveFrameScope liveFrame(liveState?liveState->device:0,liveState?liveState->recordingSource:0);
-        liveFrame.SetOutcome(Platform::LiveOutcome::Failed);
-        if(liveState)device->PrepareLiveControls(liveFrame.GetKey());
-        const auto policyBegin=liveState?Platform::LiveNowNs():0;
-        const bool requestedParallel=device->CaptureLiveGraphParallel(liveFrame.GetKey());
-        const uint32_t effectiveThreads=requestedParallel?threadCount:1;
-        if(liveState)
-        {
-            Platform::LiveEvent policy;policy.context=Platform::GetLiveContext();
-            policy.kind=Platform::LiveEventKind::CpuWork;policy.stage=Platform::LiveStage::CpuPrepare;
-            policy.beginNs=policyBegin;policy.endNs=Platform::LiveNowNs();
-            const auto workers=effectiveThreads?effectiveThreads:(std::max)(1u,std::thread::hardware_concurrency());
-            policy.arguments={requestedParallel,workers>1,workers,!requestedParallel?1:workers<=1?3:0,LiveRhiThreadToken()};
-            const char label[]="RenderGraph recording policy";std::copy(std::begin(label),std::end(label),policy.label);
-            Platform::RecordLiveEvent(policy);
-        }
         struct Recording
         {
             IDevice& device;
@@ -533,19 +471,14 @@ namespace dyf::RHI
         final->m_sharedReferences = references;
         final->m_imageGeneration = boundary->m_imageGeneration;
         std::vector<uint8_t> recorded(m_passes.size(), 0);
-        const bool live=Platform::IsLiveDetailEnabled();
-        std::vector<uint64_t> passEvents;
-        if(live){passEvents.resize(m_passes.size());for(auto& id:passEvents)id=Platform::AllocateLiveId();}
-        const auto context=Platform::GetLiveContext();
         const auto record = [&](uint32_t pass) {
-            Platform::LiveContextScope restore(context);
-            recorded[pass]=RecordPass(passes[pass],pass,live?passEvents[pass]:0)&&passes[pass]->Close();
+            recorded[pass]=RecordPass(passes[pass],pass)&&passes[pass]->Close();
         };
         std::vector<uint32_t> independent;
         independent.reserve(m_executionOrder.size());
         for(uint32_t pass : m_executionOrder)
             if(m_passes[pass]->GetRecordingMode()==RGRecordingMode::Independent) independent.push_back(pass);
-        device->RecordParallel(static_cast<uint32_t>(independent.size()), effectiveThreads,
+        device->RecordParallel(static_cast<uint32_t>(independent.size()), threadCount,
             [&](uint32_t index) { record(independent[index]); });
         for(uint32_t pass : independent) if(!recorded[pass]) return false;
         std::vector<uint32_t> ordered;
@@ -564,13 +497,8 @@ namespace dyf::RHI
         if(m_timestampQuery) final->WriteTimestamp(m_timestampQuery,1);
         if(!final->Close()) return false;
         if(!device->PrepareCommandLists(recording.lists.data(),
-            static_cast<uint32_t>(recording.lists.size()), effectiveThreads)) return false;
-        if(live)for(const auto& dependency:m_dependencies)
-            passes[dependency.after]->RecordLiveResourceLink(passEvents[dependency.before],passEvents[dependency.after]);
-        if(live)for(auto* list:recording.lists)
-            list->FlushLiveDeferred(list->m_liveDeferred->m_liveContext);
+            static_cast<uint32_t>(recording.lists.size()), threadCount)) return false;
         commandLists.swap(recording.lists);
-        liveFrame.SetOutcome(Platform::LiveOutcome::Observed);
         return true;
     }
 

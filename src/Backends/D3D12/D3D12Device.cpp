@@ -1,5 +1,4 @@
 #include "D3D12Device.h"
-#include "dyf/RHI/Backend/Observation.h"
 #include "D3D12Buffer.h"
 #include "D3D12CommandList.h"
 #include "D3D12PipelineState.h"
@@ -234,10 +233,7 @@ namespace dyf::Backends
         commands->ResourceBarrier(1, &barrier);
         const CD3DX12_TEXTURE_COPY_LOCATION source(resource, 0u);
         const CD3DX12_TEXTURE_COPY_LOCATION destination(buffer.Get(), footprint);
-        RHI::Backend::ReadbackTrace observed(texture,bytes);
-        observed.Copy();
         commands->CopyTextureRegion(&destination, 0, 0, 0, &source, nullptr);
-        observed.Finish();
         std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
         commands->ResourceBarrier(1, &barrier);
         if(FAILED(commands->Close())) return false;
@@ -249,10 +245,7 @@ namespace dyf::Backends
         m_internal->readbackResources.emplace_back(commands.Get());
         m_internal->readbackResources.emplace_back(fence.Get());
         ID3D12CommandList* native = commands.Get();
-        observed.Submit();
         m_internal->commandQueue->ExecuteCommandLists(1, &native);
-        observed.Finish();
-        observed.Wait();
         if(FAILED(m_internal->commandQueue->Signal(fence.Get(), 1)) ||
             FAILED(fence->SetEventOnCompletion(1, event.handle)) ||
             WaitForSingleObject(event.handle, INFINITE) != WAIT_OBJECT_0 ||
@@ -261,7 +254,6 @@ namespace dyf::Backends
             m_internal->submissionFaulted = true;
             return false;
         }
-        observed.Finish();
         m_internal->readbackResources.resize(retirementBase);
         void* mapped = nullptr;
         const D3D12_RANGE range{0, static_cast<SIZE_T>(storageBytes)};
@@ -383,7 +375,6 @@ namespace dyf::Backends
 
     D3D12Device::~D3D12Device()
     {
-        StopLiveProfiling();
         if (m_internal == nullptr) return;
 
         const bool queueDrained = WaitIdleNative();

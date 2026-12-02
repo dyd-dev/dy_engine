@@ -1,5 +1,4 @@
 #pragma once
-#include "Observation.h"
 #include "UploadMemory.h"
 #include <algorithm>
 #include <array>
@@ -101,7 +100,6 @@ public:
         if(!minimumCapacity || minimumCapacity>std::numeric_limits<size_t>::max() || !m_factory)return {};
         auto owner=this->shared_from_this();
         std::unique_ptr<Page> page=reusePages?TakeCached(minimumCapacity):nullptr;
-        [[maybe_unused]] const bool reused=page!=nullptr;
         if(!page)
         {
             const auto capacity=std::max(minimumCapacity,m_pageSize);
@@ -117,7 +115,6 @@ public:
             if(!ReserveInUse(page->capacity))return {};
             Accumulate(m_reuseCount,1);
         }
-        Backend::ObserveUploadPage(page->capacity,reused);
         return Lease(std::move(owner),std::move(page));
     }
     [[nodiscard]] RequestStatistics* RegisterRequests() noexcept

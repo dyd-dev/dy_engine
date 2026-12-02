@@ -1,6 +1,5 @@
 #include "dyf/Image.h"
 #include "dyf/Canvas.h"
-#include "../Platform/Profiler/CollectorInternal.h"
 #include "dyf/Font.h"
 #include "dyf/Utf8.h"
 #include <cmath>
@@ -10,25 +9,23 @@
 
 namespace dyf
 {
-// 크기를 저장하고 전체 영역으로 초기화하며, 관측 도구가 이 Canvas를 추적할 수 있도록 수명 ID를 등록한다.
+// 크기를 저장하고 전체 영역으로 초기화한다.
 Canvas::Canvas(uint32_t width, uint32_t height)
 {
-    liveId=Platform::RegisterLiveObject(this,{Platform::LiveObjectKind::Canvas,0,0,0,0,"Canvas"});
     if(!width || !height) std::fprintf(stderr, "dyf: Canvas dimensions must be positive.\n"); // 크기가 0이면 진단하되 객체 생성은 계속한다.
     this->width = width; this->height = height;
     viewport = {0, 0, static_cast<float>(width), static_cast<float>(height)};
     ResetClipRect();
 }
-// 관측 객체를 종료한다. 정점 배열과 Draw가 공유한 이미지 참조는 멤버 소멸로 정리된다.
-Canvas::~Canvas() {Platform::RetireLiveObject(liveId);}
-// 이동 대입으로 기록 내용과 관측 ID를 가져오며, 이동된 원본 Canvas는 유효하지 않은 상태가 된다.
+// 정점 배열과 Draw가 공유한 이미지 참조는 멤버 소멸로 정리된다.
+Canvas::~Canvas() = default;
+// 이동 대입으로 기록 내용을 가져오며, 이동된 원본 Canvas는 유효하지 않은 상태가 된다.
 Canvas::Canvas(Canvas&& other) noexcept { *this=std::move(other); }
-// 기존 관측 ID를 종료하고 원본 ID를 새 주소에 연결한다. 원본의 크기와 ID는 0이 된다.
+// 원본의 기록 내용을 가져오고 원본의 크기는 0이 된다.
 Canvas& Canvas::operator=(Canvas&& other) noexcept
 {
     if(this!=&other) // 자기 자신으로의 이동이 아니면 이전 자원을 놓고 원본 상태를 가져온다.
     {
-        Platform::RetireLiveObject(liveId);liveId=std::exchange(other.liveId,0);Platform::RebindLiveObject(liveId,this);
         width=std::exchange(other.width,0);height=std::exchange(other.height,0);
         clearColor=other.clearColor;viewport=other.viewport;clip=other.clip;
         vertices=std::move(other.vertices);draws=std::move(other.draws);

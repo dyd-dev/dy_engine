@@ -69,7 +69,6 @@ target_sources(dy_engine PRIVATE
     src/dyf/RenderResources.cpp
     src/dyf/Renderer.cpp
     src/dyf/RendererFacade.cpp
-    src/dyf/RendererLive.cpp
     src/dyf/RendererPipelines.cpp
     src/dyf/Scene.cpp
     src/dyf/SceneRendering.cpp
@@ -82,7 +81,6 @@ target_sources(dy_engine PRIVATE
     src/Platform/Windows/Window.cpp
 
     src/Platform/Profiler/FrameProfiler.cpp
-    src/Platform/Profiler/RhiProfiler.cpp
 )
 
 if(DY_ENABLE_SHADER_COMPILER)
@@ -167,9 +165,6 @@ target_include_directories(dy_engine PRIVATE
 
 # Compile features and definitions.
 target_compile_features(dy_engine_options INTERFACE cxx_std_17)
-if(DY_ENABLE_LIVE_PROFILING)
-    target_compile_definitions(dy_engine_options INTERFACE DY_LIVE_PROFILING_ENABLED=1)
-endif()
 if(DY_ENABLE_TRACY)
     target_compile_definitions(dy_engine_options INTERFACE DY_PROFILER_TRACING_ENABLED=1)
 endif()

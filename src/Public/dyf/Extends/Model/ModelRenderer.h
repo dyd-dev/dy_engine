@@ -108,9 +108,6 @@ private:
     bool RestoreShaders();
     bool Prepare(const ModelScene&);
     bool PrepareComputePipeline();
-    void InitializeLiveProfiling() noexcept;
-    void PrepareLiveFrame(Platform::LiveFrameKey) noexcept;
-    void PublishLiveAvailability() noexcept;
     RHI::ShaderDesc ShaderDescription(uint32_t slot, const RHI::ShaderDesc& stock) const;
     void ReleaseFrameBuffers();
     void ReleaseFrame(FrameResources&);
@@ -121,8 +118,7 @@ private:
     struct ProfilingState;
     std::unique_ptr<ProfilingState> m_profiling;
     SkinningExecutionMode m_mode = SkinningExecutionMode::VertexShader;
-    SkinningExecutionMode m_liveAppliedMode = SkinningExecutionMode::VertexShader;
-    ModelOptimizationConfig m_optimizationConfig,m_liveAppliedOptimizationConfig;
+    ModelOptimizationConfig m_optimizationConfig;
     std::optional<ModelOptimizationConfig> m_pendingOptimizationConfig;
     std::array<std::vector<uint8_t>, 3> m_shaderBytes;
     std::array<std::string, 3> m_shaderEntries;

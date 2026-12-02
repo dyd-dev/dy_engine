@@ -2,8 +2,7 @@
 #include "dyf/RHI/Query.h"
 #include "dyf/RHI/IDevice.h"
 #include "Validation.h"
-#include "../Platform/Profiler/RhiProfiler.h"
-#include "../Platform/Profiler/CollectorInternal.h"
+#include "RecordingCache.h"
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -14,12 +13,7 @@
 
 namespace dyf::RHI
 {
-namespace D=Platform;
-ICommandList::ICommandList() : m_liveDeferred(std::make_unique<LiveDeferred>()) {}
-Platform::LiveCommandRef ICommandList::GetLiveCommandPosition() const noexcept
-{
-    return m_liveDeferred->m_livePosition;
-}
+ICommandList::ICommandList() : m_recordingCache(std::make_unique<RecordingCache>()) {}
 
 namespace
 {
@@ -80,191 +74,6 @@ static_assert(!RectContains({0,0,64,64},{-1,0,1,1}));
 static_assert(!RectContains({0,0,64,64},{0,0,0,1}));
 static_assert(!RectContains({0,0,UINT32_MAX,UINT32_MAX},{INT32_MAX,0,UINT32_MAX,1}));
 
-#ifdef DY_LIVE_PROFILING_ENABLED
-constexpr size_t LiveEventBatchSize=128;
-constexpr size_t LiveLinkBatchSize=512;
-
-template<class T> void DeferDetail(std::vector<T>& values,const T& value,size_t limit,uint64_t& omitted) noexcept
-{
-    if(values.size()>=limit){++omitted;return;}
-    if(values.size()==values.capacity())
-    {
-        const auto oldBytes=values.capacity()*sizeof(T);
-        const auto capacity=(std::min)(limit,(std::max)(size_t{16},values.capacity()*2));
-        const auto extra=capacity*sizeof(T)-oldBytes;
-        if(!D::ReserveLiveDetailBytes(extra)){++omitted;return;}
-        try{values.reserve(capacity);}
-        catch(...){D::ReleaseLiveDetailBytes(extra);++omitted;return;}
-        const auto allocated=values.capacity()*sizeof(T)-oldBytes;
-        if(allocated>extra&&!D::ReserveLiveDetailBytes(allocated-extra))
-        {
-            omitted+=values.size()+1;std::vector<T>().swap(values);
-            D::ReleaseLiveDetailBytes(oldBytes+extra);return;
-        }
-    }
-    values.push_back(value);
-}
-#endif
-}
-void ICommandList::DeferLiveEvent(const D::LiveEvent& event) noexcept
-{
-#ifdef DY_LIVE_PROFILING_ENABLED
-    auto& deferred=*m_liveDeferred;
-    if(deferred.m_liveContext.frame.frame &&
-        (deferred.events.size() >= LiveEventBatchSize || deferred.links.size() >= LiveLinkBatchSize))
-        FlushLiveDeferred(deferred.m_liveContext);
-    D::AccumulateLiveEventSummary(deferred.summary,event);
-    deferred.hasSummary=true;
-    if(D::IsLiveDetailEnabled(event.context.frame)) DeferDetail(deferred.events,event,8192,deferred.summary.omittedEvents);
-#else
-    (void)event;
-#endif
-}
-void ICommandList::DiscardLiveDeferred() noexcept
-{
-    m_liveDeferred->ClearRecordingLookup();
-#ifdef DY_LIVE_PROFILING_ENABLED
-    auto& deferred=*m_liveDeferred;
-    const auto bytes=deferred.events.capacity()*sizeof(D::LiveEvent)+deferred.links.capacity()*sizeof(D::LiveFlowLink);
-    std::vector<D::LiveEvent>().swap(deferred.events);
-    std::vector<D::LiveFlowLink>().swap(deferred.links);
-    if(bytes) D::ReleaseLiveDetailBytes(bytes);
-    deferred.summary={};
-    deferred.hasSummary=false;
-#endif
-}
-void ICommandList::FlushLiveDeferred(D::LiveContext context) noexcept
-{
-#ifdef DY_LIVE_PROFILING_ENABLED
-    auto& deferred=*m_liveDeferred;
-    if(!deferred.hasSummary && deferred.events.empty() && deferred.links.empty() &&
-        !deferred.summary.omittedEvents && !deferred.summary.omittedLinks) return;
-    D::LiveContextScope restore(context);
-    // Publish exact counters and detail together, without locking the frame per command.
-    D::RecordLiveCommandBatch(deferred.m_livePosition,deferred.summary,deferred.events,deferred.links);
-    deferred.events.clear();
-    deferred.links.clear();
-    deferred.summary={};
-    deferred.hasSummary=false;
-#else
-    (void)context;
-#endif
-}
-void ICommandList::RecordLiveInfo(D::LiveEvent event) noexcept
-{
-#ifdef DY_LIVE_PROFILING_ENABLED
-    if(!m_liveDeferred->m_livePosition.commandList||!D::IsLiveCollectorEnabled())return;
-    try
-    {
-        auto context=event.context.frame.frame?event.context:D::GetLiveContext();
-        if(!context.frame.frame||context.frame.device!=m_liveDeferred->m_liveContext.frame.device)context=m_liveDeferred->m_liveContext;
-        event.context=context;
-        if(context.frame.frame && context.frame != m_liveDeferred->m_liveContext.frame)
-            D::RecordLiveEvent(event);
-        else DeferLiveEvent(event);
-    }
-    catch(...){}
-#else
-    (void)event;
-#endif
-}
-void ICommandList::RecordLiveResourceLink(D::LiveId from,D::LiveId to) noexcept
-{
-#ifdef DY_LIVE_PROFILING_ENABLED
-    if(!from||!to||!D::IsLiveDetailEnabled(m_liveDeferred->m_liveContext.frame))return;
-    try
-    {
-        auto& deferred=*m_liveDeferred;
-        if(deferred.m_liveContext.frame.frame && deferred.links.size() >= LiveLinkBatchSize)
-            FlushLiveDeferred(deferred.m_liveContext);
-        DeferDetail(deferred.links,D::LiveFlowLink{from,to},16384,deferred.summary.omittedLinks);
-    }
-    catch(...){}
-#else
-    (void)from;(void)to;
-#endif
-}
-void ICommandList::RecordLiveCommand(D::LiveCommandKind kind,std::array<int64_t,5> arguments,
-    const void* resource,uint64_t elements,uint64_t bytes,uint64_t operations) noexcept
-{
-    RecordLiveCommand(kind,arguments,resource,elements,bytes,operations,D::LiveEventKind::Command,false,nullptr);
-}
-void ICommandList::RecordLiveCommand(D::LiveCommandKind commandKind,std::array<int64_t,5> arguments,
-    const void* resource,uint64_t elements,uint64_t bytes,uint64_t operations,D::LiveEventKind kind,bool fullUpload,const char* label) noexcept
-{
-#ifdef DY_LIVE_PROFILING_ENABLED
-    if(!m_liveDeferred->m_livePosition.commandList||m_recordingFailed||!D::IsLiveCollectorEnabled())return;
-    try
-    {
-        auto context=D::GetLiveContext();
-        if(!context.frame.frame||context.frame!=m_liveDeferred->m_liveContext.frame)context=m_liveDeferred->m_liveContext;
-        const bool detail=D::IsLiveDetailEnabled(context.frame);
-        D::LiveEvent event;event.id=detail?D::AllocateLiveId():0;event.context=context;
-        event.command=m_liveDeferred->m_livePosition;event.command.index=++m_liveDeferred->m_livePosition.index;
-        event.resource=detail?m_liveDeferred->FindObject(resource):0;event.kind=kind;event.commandKind=commandKind;
-        event.stage=kind==D::LiveEventKind::Upload?D::LiveStage::Upload:D::LiveStage::Record;
-        event.beginNs=m_liveDeferred->m_liveCommandBeginNs;event.endNs=D::LiveNowNs();event.arguments=arguments;
-        event.elements=elements;event.bytes=bytes;event.operations=operations;event.fullUpload=fullUpload;
-        for(size_t i=0;label&&label[i]&&i+1<sizeof(event.label);++i)event.label[i]=label[i];
-        if(!event.beginNs)event.beginNs=event.endNs;
-        DeferLiveEvent(event);
-        if(detail)
-        {
-            RecordLiveResourceLink(event.resource,event.id);
-            RecordLiveBindings(event.id,commandKind);
-            RecordLiveResourceLink(context.batch,event.id);
-            RecordLiveResourceLink(m_liveDeferred->m_livePreviousEvent,event.id);
-        }
-        m_liveDeferred->m_livePreviousEvent=event.id;m_liveDeferred->m_liveCommandBeginNs=0;
-    }
-    catch(...) {m_liveDeferred->m_liveCommandBeginNs=0;}
-#else
-    (void)commandKind;(void)arguments;(void)resource;(void)elements;(void)bytes;(void)operations;(void)kind;(void)fullUpload;(void)label;
-#endif
-}
-void ICommandList::RecordLiveBindings(D::LiveId event,D::LiveCommandKind kind) noexcept
-{
-#ifdef DY_LIVE_PROFILING_ENABLED
-    const bool draw=kind==D::LiveCommandKind::Draw||kind==D::LiveCommandKind::DrawIndexed;
-    if(!draw&&kind!=D::LiveCommandKind::Dispatch&&kind!=D::LiveCommandKind::DispatchMesh)return;
-    RecordLiveResourceLink(m_liveDeferred->FindObject(m_pipeline),event);
-    if(draw&&m_pipeline)for(const auto& binding:m_pipeline->m_vertexBuffers)
-    {const auto found=m_vertexBuffers.find(binding.binding);if(found!=m_vertexBuffers.end())RecordLiveResourceLink(m_liveDeferred->FindObject(found->second.buffer),event);}
-    if(kind==D::LiveCommandKind::DrawIndexed)RecordLiveResourceLink(m_liveDeferred->FindObject(m_indexBuffer),event);
-    if(m_resourceSet&&m_resourceSet->GetPipeline()==m_pipeline)
-    {
-        RecordLiveResourceLink(m_liveDeferred->FindObject(m_resourceSet),event);
-        for(uint32_t i=0;i<m_resourceSet->GetBindingCount();++i)
-        {const auto& binding=m_resourceSet->GetBindings()[i];
-            RecordLiveResourceLink(m_liveDeferred->FindObject(binding.buffer),event);
-            RecordLiveResourceLink(m_liveDeferred->FindObject(binding.texture),event);}
-    }
-#else
-    (void)event;(void)kind;
-#endif
-}
-void ICommandList::FinishLiveRecording(D::LiveOutcome outcome,bool terminal) noexcept
-{
-    if(terminal || m_recordingClosed)m_liveDeferred->ClearRecordingLookup();
-#ifdef DY_LIVE_PROFILING_ENABLED
-    if(!m_liveDeferred->m_livePosition.commandList)return;
-    try
-    {
-        D::LiveContextScope context(m_liveDeferred->m_liveContext);FlushLiveDeferred(m_liveDeferred->m_liveContext);
-        if(terminal&&!m_liveDeferred->m_liveTerminal&&!m_liveDeferred->m_liveSubmitted&&m_liveDeferred->m_livePosition.index)
-        {
-            D::LiveEvent event;event.context=m_liveDeferred->m_liveContext;event.command=m_liveDeferred->m_livePosition;event.kind=D::LiveEventKind::CpuWork;
-            event.stage=D::LiveStage::Record;event.outcome=outcome;event.beginNs=event.endNs=D::LiveNowNs();
-            const char label[]="Recording ended without submission";std::copy(std::begin(label),std::end(label),event.label);
-            D::RecordLiveEvent(event);m_liveDeferred->m_liveTerminal=true;
-        }
-        if(m_liveDeferred->m_liveRecordFrame.ownsFrame)
-        {auto token=m_liveDeferred->m_liveRecordFrame;m_liveDeferred->m_liveRecordFrame={};EndLiveRhiFrame(token,outcome);}
-    }
-    catch(...){}
-#else
-    (void)outcome;(void)terminal;
-#endif
 }
 void ICommandList::BeginDebugEvent(const char* name, const DebugLabelColor& color)
 try
@@ -321,36 +130,28 @@ ICommandList::~ICommandList()
     if(m_owner)
     {
         m_owner->RequireOwnerThread();
-        FinishLiveRecording(m_recordingFailed?D::LiveOutcome::Failed:D::LiveOutcome::Discarded,true);
-        m_owner->DiscardLivePrepared(this,D::LiveOutcome::Discarded);
+        m_recordingCache->ClearRecordingLookup();
         if(m_preparedNative) m_owner->DiscardCommandListNative(m_preparedNative);
         m_owner->m_recordedCommands.erase(this);
         m_references.clear();
         m_referenceHandles.clear();
         m_sharedReferences.reset();
-        m_liveDeferred->ClearTrackedHandles();
+        m_recordingCache->ClearTrackedHandles();
     }
-    DiscardLiveDeferred();
-    D::RetireLiveObject(m_liveDeferred->m_livePosition.commandList);
+    m_recordingCache->ClearRecordingLookup();
 }
 
 bool ICommandList::CanRecordCommands()
 {
     if(!m_owner || m_recordingClosed) m_recordingFailed = true;
-    if(m_recordingFailed)m_liveDeferred->ClearRecordingLookup();
-#ifdef DY_LIVE_PROFILING_ENABLED
-    if(!m_recordingFailed&&m_liveDeferred->m_livePosition.commandList&&!m_liveDeferred->m_liveCommandBeginNs)m_liveDeferred->m_liveCommandBeginNs=D::LiveNowNs();
-#endif
+    if(m_recordingFailed)m_recordingCache->ClearRecordingLookup();
     return !m_recordingFailed;
 }
 
 bool ICommandList::ReplayNative(const std::vector<std::function<bool(ICommandList&)>>& commands)
 {
-    if(m_liveDeferred->m_liveReplayQuery)
-    {ResetTimestampsNative(m_liveDeferred->m_liveReplayQuery,m_liveDeferred->m_liveFirstQuery,2);WriteTimestampNative(m_liveDeferred->m_liveReplayQuery,m_liveDeferred->m_liveFirstQuery);}
     for(const auto& record : commands)
         if(!record(*this)) return false;
-    if(m_liveDeferred->m_liveReplayQuery)WriteTimestampNative(m_liveDeferred->m_liveReplayQuery,m_liveDeferred->m_liveFirstQuery+1);
     return !m_recordingFailed && CloseNative();
 }
 
@@ -391,7 +192,7 @@ void IDevice::CaptureRecordingLookup(ICommandList& commands)
 {
     RequireOwnerThread();
     auto resources=CaptureRecordingResources();
-    auto& borrowed=commands.m_liveDeferred->borrowedLookup;
+    auto& borrowed=commands.m_recordingCache->borrowedLookup;
     borrowed.clear();
     borrowed.reserve(m_borrowedTextures.size());
     for(const auto* handle:m_borrowedTextures)
@@ -399,14 +200,14 @@ void IDevice::CaptureRecordingLookup(ICommandList& commands)
         const auto resource=m_resources.find(handle);
         if(resource!=m_resources.end())borrowed.push_back({handle,resource->second,m_imageGeneration});
     }
-    commands.m_liveDeferred->resourceLookup=std::move(resources);
+    commands.m_recordingCache->resourceLookup=std::move(resources);
 }
 
 bool ICommandList::Track(const void* handle)
 try
 {
     if(!CanRecordCommands()) return false;
-    auto& recent=m_liveDeferred->TrackedHandleSlot(handle);
+    auto& recent=m_recordingCache->TrackedHandleSlot(handle);
     if(handle && recent==handle)return true;
     // Destroy* 전에 보유한 참조는 목록이 끝날 때까지 유지한다.
     if(m_referenceHandles.count(handle) || (m_sharedReferences && m_sharedReferences->handles.count(handle)))
@@ -416,7 +217,7 @@ try
         m_owner->ReportDiagnostic(IDevice::DiagnosticSeverity::Error,
             "Command recording rejected a missing or retired resource; acquire/reset worker lists after preparing their shared resources.");
         m_recordingFailed=true;
-        m_liveDeferred->ClearRecordingLookup();
+        m_recordingCache->ClearRecordingLookup();
         return false;
     };
     const auto pin=[&](const IDevice::RecordingResources* resources) {
@@ -431,11 +232,11 @@ try
     bool found=false;
     if(IDevice::s_recordingDevice==m_owner && IDevice::s_recordingResources)
         found=pin(IDevice::s_recordingResources);
-    if(!found)found=pin(m_liveDeferred->resourceLookup.get());
+    if(!found)found=pin(m_recordingCache->resourceLookup.get());
     if(m_recordingFailed)return reject();
     if(!found)
     {
-        for(const auto& borrowed:m_liveDeferred->borrowedLookup)
+        for(const auto& borrowed:m_recordingCache->borrowedLookup)
         {
             if(borrowed.handle!=handle)continue;
             if(!borrowed.resource->registered.load(std::memory_order_acquire))
@@ -469,14 +270,14 @@ try
     recent=handle;
     return true;
 }
-catch(...) { m_recordingFailed=true;m_liveDeferred->ClearRecordingLookup();throw; }
+catch(...) { m_recordingFailed=true;m_recordingCache->ClearRecordingLookup();throw; }
 
 void ICommandList::ResourceBarrier(const ResourceBarrierDesc* barriers, uint32_t count)
 try
 {
     if(!CanRecordCommands()) return;
     if(count && !barriers) { m_recordingFailed = true; return; }
-    if(count) {m_requiredResourceSets.clear();m_liveDeferred->ClearRecentStates();}
+    if(count) {m_requiredResourceSets.clear();m_recordingCache->ClearRecentStates();}
     for(uint32_t i = 0; i < count; ++i)
     {
         const auto& barrier = barriers[i];
@@ -511,7 +312,7 @@ void ICommandList::RequireState(const void* resource,uint32_t mip,uint32_t layer
 try
 {
     const uintptr_t object=reinterpret_cast<uintptr_t>(resource);
-    auto& recent=*m_liveDeferred;
+    auto& recent=*m_recordingCache;
     uint32_t slot=static_cast<uint32_t>(recent.recentStates.size());
     for(uint32_t i=0;i<recent.recentStateCount;++i)
     {
@@ -648,10 +449,10 @@ void ICommandList::EndRendering() try
 { if(CanRecordCommands()) EndRenderingNative(); }
 catch(...) { m_recordingFailed=true; throw; }
 void ICommandList::BindGraphicsPipeline(PipelineHandle pipeline) try
-{if(!Track(pipeline))return;if(pipeline->IsCompute()){m_recordingFailed=true;return;}m_liveDeferred->inlineConstants.Reset(pipeline->GetLayout().inlineConstantSize);m_resourceSet=nullptr;BindGraphicsPipelineNative(pipeline);}
+{if(!Track(pipeline))return;if(pipeline->IsCompute()){m_recordingFailed=true;return;}m_recordingCache->inlineConstants.Reset(pipeline->GetLayout().inlineConstantSize);m_resourceSet=nullptr;BindGraphicsPipelineNative(pipeline);}
 catch(...) { m_recordingFailed=true; throw; }
 void ICommandList::BindComputePipeline(PipelineHandle pipeline) try
-{if(!Track(pipeline))return;if(m_rendering||!pipeline->IsCompute()){m_recordingFailed=true;return;}m_liveDeferred->inlineConstants.Reset(pipeline->GetLayout().inlineConstantSize);m_resourceSet=nullptr;BindComputePipelineNative(pipeline);}
+{if(!Track(pipeline))return;if(m_rendering||!pipeline->IsCompute()){m_recordingFailed=true;return;}m_recordingCache->inlineConstants.Reset(pipeline->GetLayout().inlineConstantSize);m_resourceSet=nullptr;BindComputePipelineNative(pipeline);}
 catch(...) { m_recordingFailed=true; throw; }
 void ICommandList::Dispatch(uint32_t x,uint32_t y,uint32_t z) try
 {if(!CanRecordCommands())return;if(m_rendering||!m_pipeline||!m_pipeline->IsCompute()||!x||!y||!z){m_recordingFailed=true;return;}if(ValidateBindings(false,true))DispatchNative(x,y,z);}
@@ -732,7 +533,7 @@ try
     if(!data || !size || !m_pipeline || (!m_pipeline->IsCompute() && !m_rendering) ||
         offset%4 || size%4 || offset>m_pipeline->GetLayout().inlineConstantSize ||
         size>m_pipeline->GetLayout().inlineConstantSize-offset) { m_recordingFailed = true; return; }
-    m_liveDeferred->inlineConstants.Write(offset,size);
+    m_recordingCache->inlineConstants.Write(offset,size);
     SetInlineConstantsNative(offset, size, data);
 }
 catch(...) { m_recordingFailed=true; throw; }
@@ -777,7 +578,7 @@ bool ICommandList::ValidateBindings(bool indexed,bool compute,uint32_t count,uin
     };
     if(!m_pipeline || m_pipeline->IsCompute()!=compute || m_pipeline->IsMesh())
         return fail("Draw/Dispatch: bind a pipeline of the matching type before execution.");
-    if(!m_liveDeferred->inlineConstants.IsComplete())
+    if(!m_recordingCache->inlineConstants.IsComplete())
         return fail("Draw/Dispatch: write all inline constants after selecting the pipeline.");
     if(!compute)
     {
@@ -847,7 +648,7 @@ bool ICommandList::ValidateMeshBindings()
     };
     if(!m_pipeline || !m_pipeline->IsMesh())
         return fail("DispatchMesh: bind a mesh pipeline before execution.");
-    if(!m_liveDeferred->inlineConstants.IsComplete())
+    if(!m_recordingCache->inlineConstants.IsComplete())
         return fail("DispatchMesh: write all inline constants after selecting the pipeline.");
     if(!m_rendering || !m_viewport || !m_scissor || m_colorFormats!=m_pipeline->m_colorFormats || m_depthStencilFormat!=m_pipeline->m_depthStencilFormat)
         return fail("DispatchMesh: rendering attachment formats must match the mesh pipeline.");
@@ -924,10 +725,10 @@ try
     m_recordingFailed = m_recordingFailed || !nativeClosed;
     // Recording maintains the summary; internal state mismatches remain submission errors.
     if(m_recordingFailed && m_owner)m_owner->ReportDiagnostic(IDevice::DiagnosticSeverity::Error,"Close: command recording failed. Invalid commands will not be submitted.");
-    FinishLiveRecording(m_recordingFailed?D::LiveOutcome::Failed:D::LiveOutcome::Observed,m_recordingFailed);
+    m_recordingCache->ClearRecordingLookup();
     return !m_recordingFailed;
 }
-catch(...) { m_recordingFailed=true;FinishLiveRecording(D::LiveOutcome::Failed,true); throw; }
+catch(...) { m_recordingFailed=true;m_recordingCache->ClearRecordingLookup(); throw; }
 }
 
 
@@ -984,14 +785,11 @@ class RecordedCommandList final : public ICommandList
         });
     }
     void GlobalBarrierNative() override
-    { m_commands.push_back([](ICommandList& native) { native.GlobalBarrierNative(); return true; });
-      RecordLiveCommand(D::LiveCommandKind::Barrier,{},nullptr,0,0,1,D::LiveEventKind::Command,false,"Global barrier"); }
+    { m_commands.push_back([](ICommandList& native) { native.GlobalBarrierNative(); return true; }); }
     void CopyBufferNative(BufferHandle source,uint32_t sourceOffset,BufferHandle destination,
         uint32_t destinationOffset,uint32_t size) override
     {
         RecordNative<&ICommandList::CopyBufferNative>(source,sourceOffset,destination,destinationOffset,size);
-        RecordLiveCommand(D::LiveCommandKind::None,{sourceOffset,destinationOffset,size},destination,0,size,1,
-            D::LiveEventKind::Command,false,"Copy buffer");
     }
     void BeginDebugEventNative(const char* name,const DebugLabelColor& color) override
     {
@@ -1021,13 +819,6 @@ class RecordedCommandList final : public ICommandList
         std::vector<ResourceBarrierDesc> copy;
         copy.assign(values,values+count);
         m_commands.push_back([copy=std::move(copy)](ICommandList& native) { native.ResourceBarrierNative(copy.data(),static_cast<uint32_t>(copy.size())); return true; });
-#ifdef DY_LIVE_PROFILING_ENABLED
-        if(D::IsLiveCollectorEnabled())for(uint32_t i=0;i<count;++i)RecordLiveCommand(D::LiveCommandKind::Barrier,
-            {static_cast<int64_t>(values[i].before),static_cast<int64_t>(values[i].after),values[i].subresources.firstMipLevel,
-             values[i].subresources.firstArrayLayer,values[i].subresources.mipLevelCount},
-            values[i].buffer?static_cast<const void*>(values[i].buffer):values[i].texture,
-            values[i].subresources.arrayLayerCount,0,1,D::LiveEventKind::Command,false,"Resource barrier");
-#endif
     }
     void BeginRenderingNative(const RenderingDesc& desc) override
     {
@@ -1048,9 +839,6 @@ class RecordedCommandList final : public ICommandList
             if(pipeline)native.BindGraphicsPipelineNative(pipeline);
             return true;
         });
-        RecordLiveCommand(D::LiveCommandKind::None,{desc.colorAttachmentCount,renderArea.x,renderArea.y,renderArea.width,renderArea.height},
-            desc.colorAttachmentCount?static_cast<const void*>(desc.colorAttachments[0].texture):desc.depthStencilAttachment->texture,
-            0,0,1,D::LiveEventKind::Command,false,"Begin rendering");
     }
     void EndRenderingNative() override
     {
@@ -1064,7 +852,6 @@ class RecordedCommandList final : public ICommandList
         m_viewport=m_scissor=false;
         m_renderArea={};
         m_commands.push_back([](ICommandList& n){n.EndRenderingNative();return true;});
-        RecordLiveCommand(D::LiveCommandKind::None,{},nullptr,0,0,1,D::LiveEventKind::Command,false,"End rendering");
     }
     void BindComputePipelineNative(PipelineHandle pipeline) override
     {
@@ -1073,14 +860,11 @@ class RecordedCommandList final : public ICommandList
         RecordNative<&ICommandList::BindComputePipelineNative>(pipeline);
     }
     void ResetTimestampsNative(TimestampQueryHandle query,uint32_t first,uint32_t count) override
-    {RecordNative<&ICommandList::ResetTimestampsNative>(query,first,count);
-     RecordLiveCommand(D::LiveCommandKind::None,{first,count},query);}
+    {RecordNative<&ICommandList::ResetTimestampsNative>(query,first,count);}
     void WriteTimestampNative(TimestampQueryHandle query,uint32_t index) override
-    {RecordNative<&ICommandList::WriteTimestampNative>(query,index);
-     RecordLiveCommand(D::LiveCommandKind::None,{index},query);}
+    {RecordNative<&ICommandList::WriteTimestampNative>(query,index);}
     void DispatchNative(uint32_t x,uint32_t y,uint32_t z) override
-    {RecordNative<&ICommandList::DispatchNative>(x,y,z);
-     RecordLiveCommand(D::LiveCommandKind::Dispatch,{x,y,z});}
+    {RecordNative<&ICommandList::DispatchNative>(x,y,z);}
     void DispatchIndirectNative(BufferHandle arguments,uint32_t offset) override
     {RecordNative<&ICommandList::DispatchIndirectNative>(arguments,offset);}
     void BindGraphicsPipelineNative(PipelineHandle pipeline) override
@@ -1089,37 +873,21 @@ class RecordedCommandList final : public ICommandList
         m_pipeline=pipeline;
         // A graph may select its pipeline before the callback opens rendering.
         if(m_rendering)RecordNative<&ICommandList::BindGraphicsPipelineNative>(pipeline);
-        RecordLiveCommand(D::LiveCommandKind::Bind,{},pipeline,0,0,1,D::LiveEventKind::Command,false,"Graphics pipeline");
     }
     void BindResourceSetNative(ResourceSetHandle resources) override
     {
         RecordNative<&ICommandList::BindResourceSetNative>(resources);
-#ifdef DY_LIVE_PROFILING_ENABLED
-        // A no-op collector would still evaluate the per-binding object lookups.
-        if(D::IsLiveCollectorEnabled())
-        {
-            RecordLiveCommand(D::LiveCommandKind::Bind,{},resources,resources->GetBindingCount(),0,1,D::LiveEventKind::Command,false,"Resource set");
-            const auto resourceId=m_liveDeferred->FindObject(resources);
-            for(uint32_t i=0;i<resources->GetBindingCount();++i)
-            {
-                const auto& binding=resources->GetBindings()[i];
-                RecordLiveResourceLink(m_liveDeferred->FindObject(binding.buffer),resourceId);
-                RecordLiveResourceLink(m_liveDeferred->FindObject(binding.texture),resourceId);
-            }
-        }
-#endif
     }
     void BindVertexBufferNative(uint32_t binding, BufferHandle buffer, uint32_t offset) override
     {
         // Public validation, state requirements and ownership tracking already ran.
-        // Only omit the repeated native opcode; keep the caller's Live Bind event.
+        // Only omit the repeated native opcode.
         auto* cached=binding<m_emittedVertexBindings.size()?&m_emittedVertexBindings[binding]:nullptr;
         if(!cached || cached->buffer!=buffer || cached->offset!=offset)
         {
             RecordNative<&ICommandList::BindVertexBufferNative>(binding,buffer,offset);
             if(cached)*cached={buffer,offset};
         }
-        RecordLiveCommand(D::LiveCommandKind::Bind,{binding,offset},buffer,0,0,1,D::LiveEventKind::Command,false,"Vertex buffer");
     }
     void BindIndexBufferNative(BufferHandle buffer, Format format, uint32_t offset) override
     {
@@ -1129,7 +897,6 @@ class RecordedCommandList final : public ICommandList
             RecordNative<&ICommandList::BindIndexBufferNative>(buffer,format,offset);
             m_emittedIndexBuffer=buffer;m_emittedIndexFormat=format;m_emittedIndexOffset=offset;
         }
-        RecordLiveCommand(D::LiveCommandKind::Bind,{static_cast<int64_t>(format),offset},buffer,0,0,1,D::LiveEventKind::Command,false,"Index buffer");
     }
     void SetInlineConstantsNative(uint32_t offset,uint32_t size,const void* data) override
     {
@@ -1149,28 +916,22 @@ class RecordedCommandList final : public ICommandList
             n.SetInlineConstantsNative(saved[0],saved[1],m_commandBytes.data()+position+sizeof(saved));
             return true;
         });
-        RecordLiveCommand(D::LiveCommandKind::Bind,{offset,size},nullptr,0,size,1,D::LiveEventKind::Command,false,"Inline constants");
     }
     void SetViewportNative(const Viewport& viewport) override
-    { m_viewport=true; RecordNative<&ICommandList::SetViewportNative>(viewport);
-      RecordLiveCommand(D::LiveCommandKind::None,{},nullptr,0,0,1,D::LiveEventKind::Command,false,"Viewport"); }
+    { m_viewport=true; RecordNative<&ICommandList::SetViewportNative>(viewport); }
     void SetScissorNative(const Rect& rect) override
-    { m_scissor=true; RecordNative<&ICommandList::SetScissorNative>(rect);
-      RecordLiveCommand(D::LiveCommandKind::None,{rect.x,rect.y,rect.width,rect.height},nullptr,0,0,1,D::LiveEventKind::Command,false,"Scissor"); }
+    { m_scissor=true; RecordNative<&ICommandList::SetScissorNative>(rect); }
     void SetStencilReferenceNative(uint32_t reference) override
-    { RecordNative<&ICommandList::SetStencilReferenceNative>(reference);
-      RecordLiveCommand(D::LiveCommandKind::Bind,{reference},nullptr,0,0,1,D::LiveEventKind::Command,false,"Stencil reference"); }
+    { RecordNative<&ICommandList::SetStencilReferenceNative>(reference); }
     void DrawInstancedNative(uint32_t vertices,uint32_t instances,uint32_t firstVertex,uint32_t firstInstance) override
     {
         if(!m_rendering || !m_pipeline || !m_viewport || !m_scissor) {m_recordingFailed=true;return;}
         RecordNative<&ICommandList::DrawInstancedNative>(vertices,instances,firstVertex,firstInstance);
-        RecordLiveCommand(D::LiveCommandKind::Draw,{vertices,instances,firstVertex,firstInstance},nullptr,uint64_t(vertices)*instances);
     }
     void DrawIndexedInstancedNative(uint32_t indices,uint32_t instances,uint32_t firstIndex,int32_t vertexOffset,uint32_t firstInstance) override
     {
         if(!m_rendering || !m_pipeline || !m_indexBuffer || !m_viewport || !m_scissor) {m_recordingFailed=true;return;}
         RecordNative<&ICommandList::DrawIndexedInstancedNative>(indices,instances,firstIndex,vertexOffset,firstInstance);
-        RecordLiveCommand(D::LiveCommandKind::DrawIndexed,{indices,instances,firstIndex,vertexOffset,firstInstance},nullptr,uint64_t(indices)*instances);
     }
     void DrawIndirectNative(BufferHandle arguments,uint32_t offset) override
     {
@@ -1186,7 +947,6 @@ class RecordedCommandList final : public ICommandList
     {
         if(!m_rendering || !m_pipeline || !m_viewport || !m_scissor) {m_recordingFailed=true;return;}
         RecordNative<&ICommandList::DispatchMeshNative>(x,y,z);
-        RecordLiveCommand(D::LiveCommandKind::DispatchMesh,{x,y,z});
     }
     bool CloseNative() override {return !m_rendering && !m_recordingFailed;}
 };

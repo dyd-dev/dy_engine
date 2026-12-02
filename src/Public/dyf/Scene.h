@@ -105,7 +105,5 @@ namespace dyf
         std::vector<DiscAreaLight> m_discAreaLights;
         // Handles and Renderer caches compare the weak control block, including address reuse.
         std::shared_ptr<Scene> m_lifetime;
-        uint64_t m_liveId=0;
-        std::vector<uint64_t> m_liveEntities;
     };
 }

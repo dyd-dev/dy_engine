@@ -1,4 +1,3 @@
-#include "../Platform/Profiler/CollectorInternal.h"
 #include "dyf/Image.h"
 #include "RendererInternal.h"
 #include "ImageDds.h"
@@ -94,9 +93,7 @@ bool Renderer::Impl::InitializeCanvas(RHI::Format format)
 bool Renderer::Impl::PrepareCanvas(const Canvas& canvas,RHI::ICommandList& commandList,
     RHI::TextureHandle target,CanvasRecording& prepared)
 {
-#if defined(DY_LIVE_PROFILING_ENABLED) || defined(DY_PROFILER_TRACING_ENABLED) // 관측 또는 추적 빌드에서만 CPU 기록 구간을 포함한다.
-    Platform::CpuScope cpuScope(Platform::LiveStage::CpuPrepare,"Canvas resources");
-#endif
+    DY_PROFILE_CPU_ZONE_NAMED("Canvas resources");
     using namespace RHI;
     if(!canvas.IsValid()) {std::fprintf(stderr,"dyf: Invalid canvas dimensions.\n");return false;} // Canvas 크기가 0이면 진단하고 기록을 실패시킨다.
     if(!target || !InitializeCanvas(target->GetDesc().format)) return false; // 출력 타깃 또는 파이프라인 준비가 없으면 실패한다.
@@ -171,9 +168,7 @@ bool Renderer::Impl::RecordCanvas(const Canvas& canvas,RHI::ICommandList& comman
         if(!PrepareCanvas(canvas,commandList,target,preparedCanvases[0]))return false;
         prepared=&preparedCanvases[0];
     }
-#if defined(DY_LIVE_PROFILING_ENABLED) || defined(DY_PROFILER_TRACING_ENABLED)
-    Platform::CpuScope cpuScope(Platform::LiveStage::Record,"Canvas recording");
-#endif
+    DY_PROFILE_CPU_ZONE_NAMED("Canvas recording");
     const auto vertexBuffer=prepared->vertices;
     const auto& canvasDrawImages=prepared->images;
     {
@@ -203,17 +198,16 @@ bool Renderer::Impl::RecordCanvas(const Canvas& canvas,RHI::ICommandList& comman
                 const auto& draw=canvas.draws[drawIndex];
                 const auto imageSlot=canvasDrawImages[drawIndex];
                 uint32_t count=draw.count;
-                auto splitReason=config.enableCanvasBatching?Platform::LiveSplitReason::EndOfInput:Platform::LiveSplitReason::None;
                 size_t next=drawIndex+1;
                 const auto sameRect=[](const Rectangle& a,const Rectangle& b) {return a.x==b.x && a.y==b.y && a.width==b.width && a.height==b.height;};
                 // 같은 이미지·viewport·clip의 인접 정점 구간만 병합해 정점·알파 순서와 정점별 tint를 유지한다.
                 while(config.enableCanvasBatching&&next<canvas.draws.size()) {
                     const auto& candidate=canvas.draws[next];
-                    if(canvasDrawImages[next]!=imageSlot){splitReason=Platform::LiveSplitReason::Texture;break;} // 다른 텍스처가 필요하면 배치를 분리한다.
-                    if(uint64_t(draw.first)+count!=candidate.first){splitReason=Platform::LiveSplitReason::Noncontiguous;break;} // 정점 범위가 연속하지 않으면 병합하지 않는다.
-                    if(!sameRect(draw.viewport,candidate.viewport)){splitReason=Platform::LiveSplitReason::Viewport;break;} // viewport가 다르면 별도 Draw로 남긴다.
-                    if(!sameRect(draw.clip,candidate.clip)){splitReason=Platform::LiveSplitReason::Scissor;break;} // clip이 다르면 별도 Draw로 남긴다.
-                    if(uint64_t(count)+candidate.count>UINT32_MAX){splitReason=Platform::LiveSplitReason::Capacity;break;} // 병합 정점 수가 32비트를 넘기 전에 끊는다.
+                    if(canvasDrawImages[next]!=imageSlot)break; // 다른 텍스처가 필요하면 배치를 분리한다.
+                    if(uint64_t(draw.first)+count!=candidate.first)break; // 정점 범위가 연속하지 않으면 병합하지 않는다.
+                    if(!sameRect(draw.viewport,candidate.viewport))break; // viewport가 다르면 별도 Draw로 남긴다.
+                    if(!sameRect(draw.clip,candidate.clip))break; // clip이 다르면 별도 Draw로 남긴다.
+                    if(uint64_t(count)+candidate.count>UINT32_MAX)break; // 병합 정점 수가 32비트를 넘기 전에 끊는다.
                     count+=candidate.count;++next;
                 }
                 drawIndex=next;
@@ -225,14 +219,6 @@ bool Renderer::Impl::RecordCanvas(const Canvas& canvas,RHI::ICommandList& comman
                 if(right<=left || bottom<=top) continue; // 실수 좌표의 교집합이 비었으면 건너뛴다.
                 const Rect scissor{static_cast<int32_t>(left),static_cast<int32_t>(top),static_cast<uint32_t>(right-left),static_cast<uint32_t>(bottom-top)};
                 if(!scissor.width || !scissor.height) continue; // 정수 픽셀로 바꾼 뒤 면적이 없으면 건너뛴다.
-                // Canvas와 배치·정점 버퍼의 관계를 관측 이벤트에 연결한다. 이 메타데이터가 그리기 결과를 대신하지 않는다.
-                auto batchContext=Platform::GetLiveContext();batchContext.object=canvas.liveId;
-                if(Platform::IsLiveCollectorEnabled()){ // 수집이 켜져 있을 때만 배치와 자원 관계를 기록한다.
-                    const bool detail=Platform::IsLiveDetailEnabled(batchContext.frame);
-                    if(detail){const auto canvasBatch=Platform::GetLiveBatchId(liveId,canvas.liveId);batchContext.batch=Platform::GetLiveBatchId(canvasBatch,(std::uint64_t(draw.first)<<32)|count);}
-                    Platform::LiveEvent batch;batch.id=batchContext.batch;batch.context=batchContext;batch.kind=Platform::LiveEventKind::Batch;batch.stage=Platform::LiveStage::Data;batch.first=draw.first;batch.elements=count;batch.bytes=std::uint64_t(count)*sizeof(Canvas::Vertex);batch.stride=sizeof(Canvas::Vertex);batch.resource=detail?Platform::FindLiveObject(vertexBuffer):0;batch.reason=splitReason;Platform::RecordLiveEvent(batch);if(detail)Platform::RecordLiveLink({canvas.liveId,batch.id});
-                }
-                Platform::LiveContextScope linkedBatch(batchContext);
                 commandList.SetViewport({v.x,v.y,v.width,v.height,0,1});
                 commandList.SetScissor(scissor);
                 // 픽셀 좌표를 clip 좌표로 바꾸는 배율·이동량과 대상의 sRGB 변환 플래그를 전달한다.
@@ -253,12 +239,10 @@ bool Renderer::Impl::RecordCanvas(const Canvas& canvas,RHI::ICommandList& comman
 // 프레임 시작 → 명령 기록/닫기 → 제출 → 캐시 확정 → 선택적 캡처 → Present 순서로 진행한다.
 bool Renderer::Impl::RenderCanvas(const Canvas& canvas, Image* readback)
 {
-    Platform::SetLiveObjectGauge(Platform::GetLiveContext().frame,{Platform::LiveValueState::Ready,canvas.draws.size()});
     if(!canvas.IsValid()) {std::fprintf(stderr,"dyf: Invalid canvas dimensions.\n");return false;} // 유효한 Canvas가 아니면 프레임을 시작하지 않는다.
     if(!device->BeginFrame()) // 프레임을 시작하지 못하면 장치 손실 여부를 구분한다.
     {
         if(device->IsLost()) {std::fprintf(stderr,"dyf: Canvas device lost.\n");return false;} // 장치가 손실되었으면 실패를 반환한다.
-        livePreparedFrame=0;
         if(readback)*readback={}; // 출력 불가로 이번 프레임을 건너뛴 경우 캡처 결과도 비운다.
         return true;
     }

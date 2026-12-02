@@ -1,5 +1,5 @@
 #include <dyf/Extends/Model/ModelScene.h>
-#include "../../Platform/Profiler/CollectorInternal.h"
+#include "dyf/Platform/Profiler.h"
 
 #include <algorithm>
 #include <cassert>
@@ -150,9 +150,7 @@ namespace dyf
 
 	bool ModelScene::UpdateAnimations(float deltaSeconds, ModelInstanceID resultInstance)
 	{
-#if defined(DY_LIVE_PROFILING_ENABLED) || defined(DY_PROFILER_TRACING_ENABLED)
-        Platform::CpuScope timing(Platform::LiveStage::Data,"Model animation arrays");
-#endif
+        DY_PROFILE_CPU_ZONE_NAMED("Model animation arrays");
 		bool success = true;
 		bool allSucceeded = true;
 		auto& state = *m_animationState;

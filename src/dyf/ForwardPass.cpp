@@ -1,5 +1,3 @@
-#include "../Platform/Profiler/CollectorInternal.h"
-#include "../Platform/Profiler/RhiProfiler.h"
 #include "RendererInternal.h"
 #include "DrawCommands.h"
 #include "GpuVisibility.h"
@@ -21,9 +19,7 @@ namespace dyf
 bool Renderer::Impl::PrepareMainPassResources(const Scene& scene,RHI::ICommandList& commands,
     const std::vector<RendererDrawDesc>* draws)
 {
-#if defined(DY_LIVE_PROFILING_ENABLED) || defined(DY_PROFILER_TRACING_ENABLED)
-    Platform::CpuScope cpuScope(Platform::LiveStage::CpuPrepare,"Main material resources");
-#endif
+    DY_PROFILE_CPU_ZONE_NAMED("Main material resources");
 	auto& materialSets=mainSetScratch;
     // 재질 세트 준비 중 교체한 인덱스 버퍼의 소유권을 보호한다. 준비 실패면 새 버퍼를 버리고 이전 핸들/ready를 복구한다.
     struct MaterialBufferTransaction {
@@ -89,22 +85,7 @@ bool Renderer::Impl::PrepareMainPassResources(const Scene& scene,RHI::ICommandLi
 bool Renderer::Impl::RecordMainPass(const Scene& scene,const Camera& camera,
     RHI::ICommandList& commands,const std::vector<RendererDrawDesc>* draws,RHI::TextureHandle output)
 {
-#if defined(DY_LIVE_PROFILING_ENABLED) || defined(DY_PROFILER_TRACING_ENABLED)
-    Platform::CpuScope cpuScope(Platform::LiveStage::Record,"RendererMainForward");
-#endif
-    Platform::FrameProfiler::GpuScope liveGpu(m_profiler,commands,Platform::LiveGpuScope::RendererMainForward,liveId);
-    Platform::LiveId passBatch=0,instanceId=0,batchInstanceId=0,argumentsId=0;
-    const auto prepareLiveBatch=[&] {
-        if(passBatch)return;
-        passBatch=Platform::GetLiveBatchId(Platform::GetLiveBatchId(liveId,scene.m_liveId),1);
-        instanceId=Platform::FindLiveObject(instanceBuffer);
-        if(visibilityActive)
-        {
-            batchInstanceId=Platform::FindLiveObject(gpuVisibility->GetInstanceBuffer());
-            argumentsId=Platform::FindLiveObject(gpuVisibility->GetArgumentsBuffer());
-        }
-        else if(cpuBatchesActive)batchInstanceId=Platform::FindLiveObject(cpuInstanceBuffer);
-    };
+    DY_PROFILE_CPU_ZONE_NAMED("RendererMainForward");
     const auto& materialSets=mainSetScratch;
 	auto* target = config.enableHdrRendering ? hdrTarget : output;
 	const auto viewProjection = camera.projection * camera.view;
@@ -281,39 +262,6 @@ bool Renderer::Impl::RecordMainPass(const Scene& scene,const Camera& camera,
 			const auto& mesh=m_meshes[draw.mesh];
 			const auto& material=scene.Materials()[draw.material];
 			const auto* input=draws ? &(*draws)[draw.entity] : nullptr;
-            auto batchContext=Platform::GetLiveContext();
-            if(Platform::IsLiveCollectorEnabled()) // 수집기가 켜진 경우에만 간접 배치 출처/인수 버퍼 링크를 남긴다.
-            {
-                const bool detail=Platform::IsLiveDetailEnabled(batchContext.frame);
-                if(detail)prepareLiveBatch();
-                batchContext.batch=detail?Platform::GetLiveBatchId(passBatch,(uint64_t(1)<<63)|batchIndex):0;
-                Platform::LiveEvent batch;batch.id=batchContext.batch;batch.context=batchContext;
-                batch.kind=Platform::LiveEventKind::Batch;batch.stage=Platform::LiveStage::Record;
-                if(visibilityActive)
-                {
-                    const auto range=gpuVisibility->GetDrawRange(batchIndex);
-                    batch.first=range.first;batch.stride=sizeof(RHI::DrawIndexedIndirectArguments);
-                    batch.bytes=uint64_t(batch.stride)*range.count;batch.operations=range.count;
-                    batch.resource=argumentsId;
-                    // 실제 가시 개수는 GPU가 결정하므로 CPU capacity를 측정값으로 게시하지 않는다.
-                    if(detail)std::strncpy(batch.label,"GPU indirect batch: visible count unknown",sizeof(batch.label)-1);
-                    if(detail)RHI::ProfilerAccess::RecordLink(commands,batchInstanceId,batch.id);
-                }
-                else
-                {
-                    batch.first=draw.instanceOffset;batch.elements=draw.instanceCount;
-                    batch.stride=2*sizeof(Math::float4x4);batch.bytes=uint64_t(batch.elements)*batch.stride;batch.operations=1;
-                    batch.resource=batchInstanceId;
-                    if(detail)std::strncpy(batch.label,"CPU compacted instance batch",sizeof(batch.label)-1);
-                    for(uint32_t i=0;detail&&i<draw.instanceCount;++i)
-                    {
-                        const auto source=cpuInstanceEntities[draw.instanceOffset+i];
-                        if(source<scene.m_liveEntities.size())RHI::ProfilerAccess::RecordLink(commands,scene.m_liveEntities[source],batch.id);
-                    }
-                }
-                Platform::RecordLiveEvent(batch);
-            }
-            Platform::LiveContextScope linkedBatch(batchContext);
 			const auto selectedPipeline=MaterialPipeline(material,Math::Determinant3x3(scene.GetTransform(entity))<0);
             const bool reuseSurfaceMaterial=frameSurfaceCache && material.alphaMode==MaterialAlphaMode::Opaque &&
                 !material.unlit && !UsesBlendedRendering(material);
@@ -353,7 +301,7 @@ bool Renderer::Impl::RecordMainPass(const Scene& scene,const Camera& camera,
                 uint32_t commandCount=range.count;
                 // The stock instance stream supplies model matrices; every other
                 // effective binding/constant must match across contiguous arguments.
-                if(baseInstance && reuseInlineConstants && !Platform::IsLiveCollectorEnabled())
+                if(baseInstance && reuseInlineConstants)
                     while(batchIndex+drawCount<batches.size())
                     {
                         const auto nextIndex=batchIndex+drawCount;
@@ -445,26 +393,7 @@ bool Renderer::Impl::RecordMainPass(const Scene& scene,const Camera& camera,
             for(uint32_t i=1;i<count;++i)
                 if(MainIndexBuffer(mesh,level,scene.Materials()[materialIndex],&(*draws)[entityIndex+i])!=indexBuffer)
                 {indexBuffer=mesh.indexBuffer;break;}
-        auto batchContext=Platform::GetLiveContext();
-        if(Platform::IsLiveCollectorEnabled()) // 수집 중이면 직접 배치의 범위·바이트·제한된 이유 분류와 객체 링크를 남긴다.
-        {
-            const bool detail=Platform::IsLiveDetailEnabled(batchContext.frame);
-            if(detail)prepareLiveBatch();
-            batchContext.batch=detail?Platform::GetLiveBatchId(passBatch,(uint64_t(entityIndex)<<32)|count):0;
-            batchContext.object=entityIndex<scene.m_liveEntities.size()?scene.m_liveEntities[entityIndex]:scene.m_liveId;
-            Platform::LiveEvent batch;batch.id=batchContext.batch;batch.context=batchContext;
-            batch.kind=Platform::LiveEventKind::Batch;batch.stage=Platform::LiveStage::Data;
-            batch.first=entityIndex;batch.elements=count;batch.stride=2*sizeof(Math::float4x4);
-            batch.bytes=uint64_t(count)*batch.stride;batch.resource=instanceId;
-            // main의 관측 이유는 사용자 기하·인스턴싱 OFF·그 밖(None)만 구분한다. 위에서 실제로 배치를 끊은 개별 조건을 별도 이유로 저장하지는 않는다.
-            batch.reason=!stock?Platform::LiveSplitReason::CustomGeometry:!instanced?Platform::LiveSplitReason::InstancingDisabled:Platform::LiveSplitReason::None;
-            Platform::RecordLiveEvent(batch);
-            for(uint32_t i=0;detail&&i<count&&entityIndex+i<scene.m_liveEntities.size();++i)
-                RHI::ProfilerAccess::RecordLink(commands,scene.m_liveEntities[entityIndex+i],batch.id);
-        }
-        // 이후 명령을 방금 만든 배치 출처에 연결한다. scope가 끝나면 바깥 frame/source 문맥으로 돌아간다.
-        Platform::LiveContextScope linkedBatch(batchContext);
-		const auto selectedPipeline=MaterialPipeline(scene.Materials()[materialIndex],mirrored);
+        const auto selectedPipeline=MaterialPipeline(scene.Materials()[materialIndex],mirrored);
 		if(selectedPipeline!=boundPipeline) // 직접 draw의 파이프라인이 바뀌면 재질 세트도 다시 바인딩할 수 있게 기억을 비운다.
 		{
 			commands.BindGraphicsPipeline(selectedPipeline);

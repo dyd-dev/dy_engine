@@ -8,11 +8,6 @@
 
 namespace dyf::Platform
 {
-    struct LiveFrameKey
-    {
-        std::uint64_t device=0, source=0, frame=0;
-    };
-
 	struct ProfilerTimingSample
 	{
 		double frameMilliseconds = 0.0;
@@ -66,9 +61,6 @@ namespace dyf::Platform
 		std::vector<ProfilerPassTiming> gpuPasses;
 		// Resource gauges are sampled at the same publication boundary.
 		std::array<std::uint64_t,3> liveResources={};
-        // Original frame of the latest completed GPU sample in this aggregate; zero when unavailable.
-        // Other averaged samples may come from earlier frames. This is not a presentation timestamp.
-        LiveFrameKey latestGpuFrame;
 	};
 
 	class Profiler final
@@ -85,7 +77,7 @@ namespace dyf::Platform
 		bool AddSample(const ProfilerTimingSample& sample);
 		const ProfilerTimingSnapshot& GetSnapshot() const noexcept;
 		// Called once per completed GPU frame, independently of the CPU publication cadence.
-		void AddGpuSample(double frameMilliseconds, const std::vector<ProfilerPassTiming>& passes, LiveFrameKey frame={});
+		void AddGpuSample(double frameMilliseconds, const std::vector<ProfilerPassTiming>& passes);
 		void Reset();
 
 	private:
@@ -131,7 +123,6 @@ namespace dyf::Platform
 
     struct GpuTimingSample
     {
-        LiveFrameKey frame;
         double frameMilliseconds=0,uploadToGraphMilliseconds=0,graphMilliseconds=0;
     };
 

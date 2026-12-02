@@ -164,7 +164,7 @@ namespace dyf::RHI
             ResourceState initialState, ResourceState finalState);
         bool RequireResource(ICommandList* commands, const Resource& resource, ResourceState state) const;
         bool RecordBoundary(ICommandList* commands) const;
-        bool RecordPass(ICommandList* commands, uint32_t pass,uint64_t eventId=0) const;
+        bool RecordPass(ICommandList* commands, uint32_t pass) const;
         std::vector<Resource> m_resources;
         std::unordered_map<std::string, RGResourceHandle> m_resourceNameToHandle;
         std::unordered_map<uint64_t, uint32_t> m_resourceIndices;

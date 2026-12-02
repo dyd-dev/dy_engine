@@ -1,4 +1,3 @@
-#include "../Platform/Profiler/CollectorInternal.h"
 #include "RendererInternal.h"
 #include "RendererDiagnostics.h"
 #include <cstdio>
@@ -287,6 +286,13 @@ bool Renderer::Impl::ApplySettings()
     shaderViews.clear();shaderView=nullptr;
     return true;
 }
+// 렌더 호출마다 지나는 설정 적용 경계다. 예외는 stderr와 false로 바꿔 다음 경계에서 다시 시도하게 한다.
+bool Renderer::Impl::PrepareSettings() noexcept
+{
+    try{return ApplySettings();}
+    catch(const std::exception& error){std::fprintf(stderr,"dyf: Renderer settings: %s\n",error.what());return false;}
+    catch(...){std::fprintf(stderr,"dyf: Renderer settings failed.\n");return false;}
+}
 // 설정에 종속된 파이프라인·상수·자원 세트·Canvas/HDR 상태를 교환한다. 교환된 과거 자원은 임시 Impl의 소멸자가 해제한다.
 void Renderer::Impl::SwapResources(Impl& other)
 {
@@ -396,13 +402,9 @@ Renderer::Impl::Impl(Renderer& owner,RHI::IDevice& borrowedDevice,const void* wi
     : owner(owner),device(&borrowedDevice),windowHandle(window),config(desc),m_profiler(borrowedDevice)
 {
 }
-// 먼저 장치에 연결한 제어와 등록 핸들을 해제하고 live 객체를 은퇴시킨 뒤 Shutdown으로 GPU 자원을 정리한다.
+// Shutdown으로 GPU 자원을 정리한다.
 Renderer::Impl::~Impl()
 {
-    if(liveId)device->ReleaseLiveControls(liveId); // 등록된 라이브 source가 있을 때만 장치의 제어 연결을 해제한다.
-    for(auto& control:liveCatalog)control=Platform::ControlRegistration{};
-    for(auto& control:liveControls)control=Platform::ControlRegistration{};
-    Platform::RetireLiveObject(liveId);
     Shutdown();
 }
 
@@ -441,7 +443,6 @@ std::unique_ptr<Renderer> Renderer::Create(RHI::IDevice& device, const void* win
     if(!ValidateRendererConfig(desc))return nullptr; // 유효하지 않은 초기 설정이면 객체를 만들지 않는다.
     auto renderer = std::unique_ptr<Renderer>(new Renderer(device, window, desc));
     if(!renderer->m_impl->Initialize()){RendererFailure("Renderer initialization failed.");return nullptr;} // 스왑체인 초기화 실패면 생성한 임시 Renderer를 정리한다.
-    renderer->m_impl->InitializeLiveProfiling();
     return renderer;
 
     }
@@ -464,19 +465,14 @@ bool Renderer::Impl::Render(const Scene& scene, const Camera& camera, const Canv
 {
     return RenderScene(scene,&camera,&overlay,readback);
 }
-// Canvas 전용 호출도 device/source/frame을 라이브 프레임에 연결하고 같은 설정 적용 경계를 지난다. 실패는 false이며 예외 메시지를 남긴다.
+// Canvas 전용 호출도 같은 설정 적용 경계를 지난다. 실패는 false이며 예외 메시지를 남긴다.
 bool Renderer::Impl::Render(const Canvas& canvas, Image* readback)
 {
-    InitializeLiveProfiling();PublishLiveGeometryAvailability(false);
-    Platform::LiveFrameScope liveFrame(Platform::FindLiveObject(device),liveId);
-    device->PrepareLiveControls(liveFrame.GetKey());
     try
     {
-        if(!PrepareLiveFrame(liveFrame.GetKey()))return false; // 프레임 경계의 설정 적용이 실패하면 Canvas 기록을 시작하지 않는다.
+        if(!PrepareSettings())return false; // 프레임 경계의 설정 적용이 실패하면 Canvas 기록을 시작하지 않는다.
         if(readback && !config.allowReadback) return RendererFailure("Readback was not enabled."); // 캡처 요청이 있지만 실제 적용 설정에서 허용하지 않았으면 실패한다.
-        const bool rendered=RenderCanvas(canvas,readback);
-        liveFrame.SetOutcome(rendered?Platform::LiveOutcome::Completed:Platform::LiveOutcome::Failed);
-        return rendered;
+        return RenderCanvas(canvas,readback);
     }
     catch(const std::exception& error)
     {

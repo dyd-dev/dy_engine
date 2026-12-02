@@ -318,7 +318,6 @@ namespace dyf::Backends
 
     MetalDevice::~MetalDevice()
     {
-        StopLiveProfiling();
         if(m_impl == nullptr) return;
 
         m_impl->StopDrawableAcquisition();

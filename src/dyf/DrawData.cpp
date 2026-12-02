@@ -1,4 +1,3 @@
-#include "../Platform/Profiler/CollectorInternal.h"
 #include "RendererInternal.h"
 #include "SceneAlgorithms.h"
 #include "dyf/Scene.h"
@@ -39,7 +38,6 @@ bool Renderer::Impl::UpdateInstanceBuffer(const Scene& scene,RHI::ICommandList& 
         !instanceScene.owner_before(pendingInstanceScene) && !pendingInstanceScene.owner_before(instanceScene);
     // 최적화 OFF·새 버퍼·다른 Scene·객체 수 변화 중 하나면 전체 업로드가 필요하다. 동일 Scene의 변경 revision만 부분 업로드 후보가 된다.
     bool full=!config.enableIncrementalTransformUploads || !instanceReady || !sameScene || instanceCount!=pendingInstanceCount;
-    auto fullReason=!instanceReady?Platform::LiveSplitReason::NewResource:!sameScene?Platform::LiveSplitReason::SceneChanged:instanceCount!=pendingInstanceCount?Platform::LiveSplitReason::ElementCountChanged:Platform::LiveSplitReason::None;
     if(!full && instanceRevision==pendingInstanceRevision)return true; // 전체 업로드 조건이 없고 마지막 제출 성공 revision과 이번 revision이 같으면 업로드 기록을 생략한다.
 
     instanceScratch.resize(size_t(pendingInstanceCount)*2);
@@ -70,12 +68,6 @@ bool Renderer::Impl::UpdateInstanceBuffer(const Scene& scene,RHI::ICommandList& 
     for(const auto& range:instanceRanges) {
         if(!device->UpdateBuffer(commands,instanceBuffer,range.first*stride, // 구간 업로드 기록이 실패하면 false를 반환한다. 호출부는 이 프레임의 Scene/revision을 제출 성공 기준으로 확정하지 않는다.
             instanceScratch.data()+size_t(range.first)*2,range.count*stride))return false;
-        // 데이터 범위 이벤트에 Scene 출처·원본 버퍼·첫 객체·개수·바이트·간격·전체 업로드 이유를 함께 남긴다. 기록된 전송량이며 GPU 완료 시간을 뜻하지 않는다.
-        Platform::LiveEvent event;event.context=Platform::GetLiveContext();event.context.object=scene.m_liveId;
-        event.kind=Platform::LiveEventKind::DataRange;event.stage=Platform::LiveStage::Data;
-        event.resource=Platform::FindLiveObject(instanceBuffer);event.first=range.first;event.elements=range.count;
-        event.bytes=uint64_t(range.count)*stride;event.stride=stride;event.operations=1;event.fullUpload=full;event.reason=fullReason;
-        Platform::RecordLiveEvent(event);
     }
     const RHI::ResourceBarrierDesc ready={instanceBuffer,nullptr,RHI::ResourceState::CopyDestination,RHI::ResourceState::VertexBuffer,{}};
     commands.ResourceBarrier(&ready,1);

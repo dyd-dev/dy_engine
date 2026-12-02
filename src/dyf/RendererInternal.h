@@ -1,6 +1,4 @@
 #pragma once
-#include "../Platform/Profiler/CollectorInternal.h"
-
 #include "dyf/Renderer.h"
 #include "ShaderLayout.h"
 #include "DepthPrepassValidation.h"
@@ -25,7 +23,7 @@ struct RenderFrame;
 
 struct Renderer::Impl
 {
-    // Facade 자신을 빌리는 역참조다. 확장 모듈과 라이브 등록에 공개 Renderer를 전달하되 서로 unique_ptr로 소유하지 않는다.
+    // Facade 자신을 빌리는 역참조다. 확장 모듈에 공개 Renderer를 전달하되 서로 unique_ptr로 소유하지 않는다.
     Renderer& owner;
     ~Impl();
 
@@ -75,19 +73,8 @@ struct Renderer::Impl
     bool SetShaders(const RendererShaderDesc&);
     [[nodiscard]] RendererShaderDesc GetShaders() const;
 
-    // 라이브 source를 등록하고 프레임 경계에서 제어 요청을 읽어 설정 적용 결과를 게시한다. liveRequests는 요청 ID이며 성공한 적용 프레임에 완료 처리한다.
-    void InitializeLiveProfiling() noexcept;
-    bool PrepareLiveFrame(Platform::LiveFrameKey) noexcept;
-    void FinishLiveSettings(bool,Platform::LiveFrameKey) noexcept;
-    void PublishLiveGeometryAvailability(bool customDraws) noexcept;
-    Platform::LiveId liveId=0;
-    std::array<Platform::ControlRegistration,16> liveControls;
-    std::array<Platform::LiveId,16> liveRequests{};
-    std::array<Platform::ControlRegistration,5> liveCatalog;
-    bool liveCustomDraws=false;
-    // 같은 프레임에서 설정을 중복 적용하지 않기 위한 프레임 번호다. liveAppliedConfig는 라이브 revision 변화를 비교할 마지막 적용 설정이다.
-    Platform::LiveId livePreparedFrame=0;
-    RendererConfig liveAppliedConfig;
+    // 프레임 경계에서 예약된 설정을 적용한다. 예외는 stderr와 false로 바꿔 다음 경계에서 다시 시도하게 한다.
+    bool PrepareSettings() noexcept;
     bool SupportsBindlessMaterials() const;
 
     struct ShadowCasterVolume

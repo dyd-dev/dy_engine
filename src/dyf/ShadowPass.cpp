@@ -1,5 +1,3 @@
-#include "../Platform/Profiler/CollectorInternal.h"
-#include "../Platform/Profiler/RhiProfiler.h"
 #include "RendererInternal.h"
 #include "SceneAlgorithms.h"
 #include "DrawCommands.h"
@@ -285,7 +283,7 @@ void Renderer::Impl::PrepareShadowCasters(const Scene& scene,const std::vector<R
 {
     const bool stock=stockDrawInputs,instanced=UsesInstanceStream(),cull=stock && config.enableFrustumCulling;
     gpuShadows.requested=stock && instanced && cull && config.enableGpuCulling && instanceBuffer &&
-        !Platform::IsLiveCollectorEnabled() && GpuShadowVisibility::Supported(*device);
+        GpuShadowVisibility::Supported(*device);
     auto& casters=shadowCasterScratch;
     casters.clear();
     casters.reserve(scene.GetEntityCount());
@@ -335,7 +333,7 @@ void Renderer::Impl::PrepareShadowCasters(const Scene& scene,const std::vector<R
                 if(!std::isfinite(value) || value>1e21)caster.sortSafe=false;
         }
         if(caster.sortSafe && instanced && cull && !mesh.shadowArena.clusters.empty() &&
-            (!draws || !(*draws)[i].hasLocalBounds) && !Platform::IsLiveCollectorEnabled() &&
+            (!draws || !(*draws)[i].hasLocalBounds) &&
             device->Supports(RHI::Feature::IndirectDraw) && device->Supports(RHI::Feature::IndirectFirstInstance))
         {
             for(const auto& cluster:mesh.shadowArena.clusters)
@@ -373,12 +371,10 @@ void Renderer::Impl::PrepareShadowCasters(const Scene& scene,const std::vector<R
 bool Renderer::Impl::PrepareShadowPassResources(const Scene& scene,const ShadowData& shadows,
     RHI::ICommandList& uploads,const std::vector<RendererDrawDesc>* draws)
 {
-#if defined(DY_LIVE_PROFILING_ENABLED) || defined(DY_PROFILER_TRACING_ENABLED)
-    Platform::CpuScope cpuScope(Platform::LiveStage::CpuPrepare,"Shadow resources");
-#endif
+    DY_PROFILE_CPU_ZONE_NAMED("Shadow resources");
     const bool stock=stockDrawInputs,instanced=UsesInstanceStream(),perEntity=draws && !stock;
     const bool cull=stock && config.enableFrustumCulling;
-    const bool canIndirect=!Platform::IsLiveCollectorEnabled() && device->Supports(RHI::Feature::IndirectDraw) &&
+    const bool canIndirect=device->Supports(RHI::Feature::IndirectDraw) &&
         device->Supports(RHI::Feature::IndirectFirstInstance);
     shadowInstancesActive=false;shadowIndirectActive=false;
     auto& casters=shadowCasterScratch;
@@ -464,7 +460,7 @@ bool Renderer::Impl::PrepareShadowPassResources(const Scene& scene,const ShadowD
         if(!RecordBufferUpload(device,uploads,shadowInstanceBuffer,shadowInstances.matrices.data(),bytes,
             RHI::ResourceState::VertexBuffer))return false;
     }
-    // Preserve per-batch live links on the existing path; stock opaque/MASK runs share inline coverage constants.
+    // Without indirect draws keep the existing path; stock opaque/MASK runs share inline coverage constants.
     if(!canIndirect)return true;
     auto& arguments=shadowInstances.arguments;arguments.reserve(shadowInstances.draws.size());
     for(const auto& draw:shadowInstances.draws)
@@ -498,11 +494,7 @@ bool Renderer::Impl::PrepareShadowPassResources(const Scene& scene,const ShadowD
 bool Renderer::Impl::RecordShadowPass(const Scene& scene,const Camera& camera,const ShadowData& shadows,
     RHI::ICommandList& commands,const std::vector<RendererDrawDesc>* draws)
 {
-#if defined(DY_LIVE_PROFILING_ENABLED) || defined(DY_PROFILER_TRACING_ENABLED)
-    Platform::CpuScope cpuScope(Platform::LiveStage::Record,"RendererShadow");
-#endif
-    Platform::FrameProfiler::GpuScope liveGpu(m_profiler,commands,Platform::LiveGpuScope::RendererShadow,liveId);
-    Platform::LiveId sceneBatch=0,instanceId=0;
+    DY_PROFILE_CPU_ZONE_NAMED("RendererShadow");
     const bool stock=stockDrawInputs;
     const bool instanced=UsesInstanceStream();
     const bool baseInstance=stock && instanced;
@@ -536,7 +528,6 @@ bool Renderer::Impl::RecordShadowPass(const Scene& scene,const Camera& camera,co
 		for(uint32_t view = 0; view < shadows.viewCount; ++view)
 		{
             if(!shadows.dirtyViews[view])continue;
-            Platform::LiveId passBatch=0;
 			bool inlineConstantsValid=false;
             bool instanceStreamBound=false;
             // 광원 절두체 밖임을 보수적으로 확인한 객체만 이번 뷰 목록에서 제거한다.
@@ -623,34 +614,6 @@ bool Renderer::Impl::RecordShadowPass(const Scene& scene,const Camera& camera,co
                     ++count;
                 }
                 const uint32_t firstInstance=packedDraw ? packedDraw->first : entityIndex;
-        // 배치 ID에 Renderer→Scene→그림자 view→객체 범위를 연결한다. 메인 패스와 다른 pass ID를 사용해 같은 객체의 작업을 섞지 않는다.
-        auto batchContext=Platform::GetLiveContext();
-        if(Platform::IsLiveCollectorEnabled()) // 수집 중이면 그림자 배치의 범위·제한된 이유 분류와 원본 객체 링크를 남긴다.
-        {
-            const bool detail=Platform::IsLiveDetailEnabled(batchContext.frame);
-            if(detail && !sceneBatch)
-            {
-                sceneBatch=Platform::GetLiveBatchId(liveId,scene.m_liveId);
-                instanceId=Platform::FindLiveObject(instanceSource);
-            }
-            if(detail && !passBatch)passBatch=Platform::GetLiveBatchId(sceneBatch,100+view);
-            batchContext.batch=detail?Platform::GetLiveBatchId(passBatch,(uint64_t(entityIndex)<<32)|count):0;
-            batchContext.object=entityIndex<scene.m_liveEntities.size()?scene.m_liveEntities[entityIndex]:scene.m_liveId;
-            Platform::LiveEvent batch;batch.id=batchContext.batch;batch.context=batchContext;
-            batch.kind=Platform::LiveEventKind::Batch;batch.stage=Platform::LiveStage::Data;
-            batch.first=firstInstance;batch.elements=count;batch.stride=2*sizeof(Math::float4x4);
-            batch.bytes=uint64_t(count)*batch.stride;batch.resource=instanceId;
-            // 이 그림자 배치의 reason은 사용자 기하·인스턴싱 OFF·그 밖(None)만 구분한다. 위에서 실제로 묶기를 끝낸 메시·재질·절두체 조건은 각각 기록하지 않는다.
-            batch.reason=!stock?Platform::LiveSplitReason::CustomGeometry:!instanced?Platform::LiveSplitReason::InstancingDisabled:Platform::LiveSplitReason::None;
-            Platform::RecordLiveEvent(batch);
-            for(uint32_t i=0;detail&&i<count;++i)
-            {
-                const auto original=packed ? shadowInstances.entities[firstInstance+i] : entityIndex+i;
-                if(original<scene.m_liveEntities.size())
-                    RHI::ProfilerAccess::RecordLink(commands,scene.m_liveEntities[original],batch.id);
-            }
-        }
-        Platform::LiveContextScope linkedBatch(batchContext);
 				const auto* input = draws ? &(*draws)[entityIndex] : nullptr;
 				const auto selectedPipeline=caster.pipeline;
 				if(selectedPipeline!=boundPipeline) // 재질 또는 반전으로 파이프라인이 바뀌면 다시 바인딩하고 세트 기억을 비운다.

@@ -1,13 +1,16 @@
 #include "dyf/Platform/Profiler.h"
-#include "CollectorInternal.h"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <atomic>
-#include <cstring>
 
 namespace dyf::Platform
 {
-	std::uint64_t NowNs() noexcept { return LiveNowNs(); }
+	std::uint64_t NowNs() noexcept
+	{
+		return std::uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
+			std::chrono::steady_clock::now().time_since_epoch()).count());
+	}
 
 	namespace
 	{
@@ -52,55 +55,6 @@ namespace dyf::Platform
 	{
 #ifdef DY_PROFILER_TRACING_ENABLED
 		if(sink && sink->endZone) sink->endZone(token);
-#endif
-	}
-
-	CpuScope::CpuScope(LiveStage stage, const char* label) noexcept
-		: CpuScope(LiveEventKind::CpuWork, stage, label) {}
-
-	CpuScope::CpuScope(LiveEventKind kind, LiveStage stage, const char* label, bool enabled) noexcept
-	{
-		if(!enabled) return;
-
-#ifdef DY_LIVE_PROFILING_ENABLED
-		if(IsLiveCollectorEnabled())
-		{
-			event.id = IsLiveDetailEnabled() ? AllocateLiveId() : 0;
-			event.context = GetLiveContext();
-			event.kind = kind;
-			event.stage = stage;
-			event.beginNs = NowNs();
-			if(event.id && label) std::strncpy(event.label, label, sizeof(event.label) - 1);
-		}
-#else
-		(void)kind;
-		(void)stage;
-#endif
-
-#ifdef DY_PROFILER_TRACING_ENABLED
-		sink = traceSink.load();
-		if(sink && sink->beginZone) token = sink->beginZone({ label ? label : "CPU scope", "", "", 0 });
-#else
-		(void)label;
-#endif
-	}
-
-	CpuScope::~CpuScope() { Finish(); }
-
-	void CpuScope::Finish() noexcept
-	{
-#ifdef DY_LIVE_PROFILING_ENABLED
-		if(event.beginNs)
-		{
-			event.endNs = NowNs();
-			RecordLiveEvent(event);
-			event.beginNs = 0;
-		}
-#endif
-#ifdef DY_PROFILER_TRACING_ENABLED
-		if(sink && sink->endZone) sink->endZone(token);
-		sink = nullptr;
-		token = 0;
 #endif
 	}
 
@@ -162,7 +116,6 @@ namespace dyf::Platform
 		double m_gpuFrameSumMilliseconds = 0.0;
 		uint32_t m_gpuFrameCount = 0;
 		std::vector<ProfilerPassTiming> m_gpuPassSums;
-        LiveFrameKey m_latestGpuFrame;
 		uint64_t m_sequence = 0;
 	};
 
@@ -232,7 +185,6 @@ namespace dyf::Platform
 		snapshot.cpuReadbackAverageMilliseconds = impl->m_cpuStageSums[5] / impl->m_frameCount;
 		snapshot.hasGpuFrame = impl->m_gpuFrameCount > 0;
 		snapshot.gpuFrameSampleCount = impl->m_gpuFrameCount;
-        snapshot.latestGpuFrame=impl->m_latestGpuFrame;
 		if(snapshot.hasGpuFrame)
 			snapshot.gpuFrameAverageMilliseconds = impl->m_gpuFrameSumMilliseconds / impl->m_gpuFrameCount;
 		snapshot.gpuPasses = impl->m_gpuPassSums;
@@ -248,13 +200,12 @@ namespace dyf::Platform
 		return true;
 	}
 
-	void Profiler::AddGpuSample(double frameMilliseconds, const std::vector<ProfilerPassTiming>& passes, LiveFrameKey frame)
+	void Profiler::AddGpuSample(double frameMilliseconds, const std::vector<ProfilerPassTiming>& passes)
 	{
 		if(std::isfinite(frameMilliseconds) && frameMilliseconds >= 0.0)
 		{
 			impl->m_gpuFrameSumMilliseconds += frameMilliseconds;
 			++impl->m_gpuFrameCount;
-            impl->m_latestGpuFrame=frame;
 		}
 		double shadowMilliseconds = 0.0;
 		bool hasShadow = false, validShadow = true;
@@ -279,7 +230,6 @@ namespace dyf::Platform
 			}
 			found->averageMilliseconds += pass.averageMilliseconds;
 			++found->sampleCount;
-            impl->m_latestGpuFrame=frame;
 			if(pass.name == "MainForward")
 			{
 				impl->m_gpuMainSumMilliseconds += pass.averageMilliseconds;
@@ -309,6 +259,5 @@ namespace dyf::Platform
 		impl->m_gpuFrameSumMilliseconds = 0.0;
 		impl->m_gpuFrameCount = 0;
 		impl->m_gpuPassSums.clear();
-        impl->m_latestGpuFrame={};
 	}
 }

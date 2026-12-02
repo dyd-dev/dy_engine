@@ -1,8 +1,5 @@
 #pragma once
 #include "dyf/RHI/Backend/UploadMemory.h"
-#ifdef DY_LIVE_PROFILING_ENABLED
-#include "../../Platform/Profiler/CollectorInternal.h"
-#endif
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -91,16 +88,6 @@ public:
             m_statistics.inUseBytes+=page->capacity;
             m_statistics.peakInUseBytes=std::max(m_statistics.peakInUseBytes,m_statistics.inUseBytes);
         }
-#ifdef DY_LIVE_PROFILING_ENABLED
-        const auto context=Platform::GetLiveContext();
-        if(context.frame.frame&&Platform::IsLiveCollectorEnabled())
-        {
-            Platform::LiveEvent event;event.id=Platform::AllocateLiveId();event.context=context;
-            event.kind=Platform::LiveEventKind::UploadMemory;event.stage=Platform::LiveStage::NativeTranslate;
-            event.arguments[0]=reused?1:0;event.bytes=page->capacity;event.operations=1;
-            Platform::RecordLiveEvent(event);
-        }
-#endif
         return Lease(std::move(owner),std::move(page));
     }
     void RecordRequest(uint64_t bytes)

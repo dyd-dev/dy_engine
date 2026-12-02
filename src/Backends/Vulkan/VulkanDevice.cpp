@@ -1,10 +1,9 @@
-#include "../../Platform/Profiler/CollectorInternal.h"
 #include "VulkanDevice.h"
-#include "../../Platform/Profiler/RhiProfiler.h"
 #include "VulkanQuery.h"
 #include "VulkanPresentWorker.h"
 #include <cstdio>
 
+#include "dyf/Platform/Profiler.h"
 #include "dyf/RHI/Buffer.h"
 #include "dyf/RHI/ICommandList.h"
 #include "dyf/RHI/Pipeline.h"
@@ -459,7 +458,6 @@ namespace dyf::Backends
 
 	VulkanDevice::~VulkanDevice()
 	{
-        StopLiveProfiling();
 		const VkResult result = m_impl->WaitForShutdown();
 		if (result != VK_SUCCESS && result != VK_ERROR_DEVICE_LOST)
 		{
@@ -1719,11 +1717,7 @@ RHI::PipelineHandle VulkanDevice::CreateComputePipelineNative(const RHI::Compute
 		VkBufferImageCopy copy{};
 		copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
 		copy.imageExtent = {desc.width, desc.height, 1};
-		{
-			dyf::RHI::LiveRhiScope observed(dyf::Platform::LiveEventKind::CpuWork,dyf::Platform::LiveStage::NativeTranslate,"Readback: record texture copy");
-			observed.event.resource=dyf::Platform::FindLiveObject(texture);observed.event.bytes=bytes;observed.event.operations=1;
-			vkCmdCopyImageToBuffer(command, image->GetImage(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,resources.buffer,1,&copy);
-		}
+		vkCmdCopyImageToBuffer(command, image->GetImage(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,resources.buffer,1,&copy);
 		VkBufferMemoryBarrier hostRead{};
 		hostRead.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
 		hostRead.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
@@ -1745,14 +1739,7 @@ RHI::PipelineHandle VulkanDevice::CreateComputePipelineNative(const RHI::Compute
 		submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
 		submit.commandBufferCount = 1;
 		submit.pCommandBuffers = &command;
-		const auto liveSubmission=dyf::Platform::IsLiveCollectorEnabled()?dyf::Platform::AllocateLiveId():0;
-		VkResult submitted;
-		{
-			dyf::RHI::LiveRhiScope observed(dyf::Platform::LiveEventKind::CpuWork,dyf::Platform::LiveStage::Submit,"Readback: native submission");
-			observed.event.resource=dyf::Platform::FindLiveObject(texture);observed.event.submission=liveSubmission;observed.event.operations=1;
-			submitted=vkQueueSubmit(m_context.graphicsQueue,1,&submit,VK_NULL_HANDLE);
-			observed.event.outcome=submitted==VK_SUCCESS?dyf::Platform::LiveOutcome::Submitted:dyf::Platform::LiveOutcome::Failed;
-		}
+		const VkResult submitted=vkQueueSubmit(m_context.graphicsQueue,1,&submit,VK_NULL_HANDLE);
 		if(submitted != VK_SUCCESS)
 		{
 			// OOM submit failures leave the commands unsubmitted. Other failures
@@ -1765,12 +1752,7 @@ RHI::PipelineHandle VulkanDevice::CreateComputePipelineNative(const RHI::Compute
 			LogVulkanFailure("vkQueueSubmit(readback)", submitted);
 			return false;
 		}
-		if(liveSubmission)dyf::Platform::SetLiveGpuCoverage(dyf::Platform::GetLiveContext().frame,false);
-		dyf::RHI::LiveRhiScope observedWait(dyf::Platform::LiveEventKind::Wait,dyf::Platform::LiveStage::Submit,"Readback: queue wait");
-		observedWait.event.resource=dyf::Platform::FindLiveObject(texture);observedWait.event.submission=liveSubmission;observedWait.event.operations=1;
 		const VkResult waited = vkQueueWaitIdle(m_context.graphicsQueue);
-		observedWait.event.outcome=waited==VK_SUCCESS?dyf::Platform::LiveOutcome::Completed:dyf::Platform::LiveOutcome::Failed;
-		observedWait.Finish();
 		if(waited != VK_SUCCESS)
 		{
 			m_submissionFaulted = true;
@@ -1780,7 +1762,6 @@ RHI::PipelineHandle VulkanDevice::CreateComputePipelineNative(const RHI::Compute
 			return false;
 		}
 		dyf::RHI::TextureReadback output;
-		dyf::RHI::RecordLiveReadbackCompletion(liveSubmission,dyf::Platform::FindLiveObject(texture));
 		output.width = desc.width; output.height = desc.height;
 		output.rowPitch = desc.width * 4u; output.format = desc.format;
 		output.pixels.resize(static_cast<size_t>(bytes));

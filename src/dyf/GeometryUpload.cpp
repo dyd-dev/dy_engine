@@ -682,8 +682,7 @@ namespace dyf
 bool Renderer::Impl::PrepareMainIndirectGeometry(const Scene& scene,RHI::IDevice* device)
 {
     if(!device)return false;
-    if(!UsesGpuVisibility() || !stockDrawInputs || !device->Supports(RHI::Feature::IndirectFirstInstance) ||
-        Platform::IsLiveCollectorEnabled())return true;
+    if(!UsesGpuVisibility() || !stockDrawInputs || !device->Supports(RHI::Feature::IndirectFirstInstance))return true;
     struct Replacement
     {
         SceneMeshState* mesh=nullptr;

@@ -17,18 +17,7 @@
 #include "Submission.h"
 #include "Feature.h"
 #include "Format.h"
-#include "dyf/Platform/Profiler.h"
 #include <stdexcept>
-
-namespace dyf { class Renderer; class ModelRenderer; }
-
-namespace dyf::Platform
-{
-    class FrameProfiler;
-    struct LiveFrameKey;
-    enum class LiveOutcome : std::uint8_t;
-    enum class LiveObjectKind : std::uint8_t;
-}
 
 namespace dyf::RHI
 {
@@ -214,7 +203,6 @@ namespace dyf::RHI
 		// completion. Adapters translate API limits, layouts, synchronization and errors;
 		// they do not search a second ownership registry or repeat common validation.
         IDevice();
-        void StopLiveProfiling() noexcept;
         virtual UploadMemoryStatistics GetUploadMemoryStatisticsNative() const;
         virtual bool SetUploadMemoryPolicyNative(bool,bool) { return false; }
         enum class DiagnosticSeverity : uint8_t { Info, Warning, Error };
@@ -285,34 +273,8 @@ namespace dyf::RHI
 		virtual int Initialize(const void* windowHandle, const DeviceDesc& desc) = 0;
 
 	private:
-        friend struct ProfilerAccess;
-        friend class dyf::Renderer;
-        friend class dyf::ModelRenderer;
-        friend class Platform::FrameProfiler;
-        // Pending tokens and up to 4096 completed tokens (10 seconds); expired/omitted tokens return 0.
-        std::uint64_t GetLiveSubmissionId(FenceHandle) const noexcept;
-        // Call at the source's first preparation boundary, before uploads/recording.
-        // Use its actual frame key; already-recorded lists retain their upload policy.
-        void PrepareLiveControls(Platform::LiveFrameKey) noexcept;
-        void ReleaseLiveControls(std::uint64_t source) noexcept;
-
 		friend class ICommandList;
         friend class RenderGraph;
-        struct LiveState;
-        std::unique_ptr<LiveState> m_live;
-        LiveState* GetLiveState() noexcept;
-        void PublishLiveResources() noexcept;
-        void CaptureLiveUploadPolicy(ICommandList&) noexcept;
-        void BeginLiveRecording(ICommandList&) noexcept;
-        bool CaptureLiveGraphParallel(Platform::LiveFrameKey) noexcept;
-        struct LiveExecutionScope;
-        void BeginLiveExecution(ICommandList* const*,uint32_t,LiveExecutionScope&) noexcept;
-        void EndLiveExecution(LiveExecutionScope&) noexcept;
-        bool ReadTimestampsInternal(TimestampQueryHandle,uint32_t,uint32_t,uint64_t*,bool observe);
-        void PumpLiveWork() noexcept;
-        uint32_t ReserveLiveQuery(ICommandList*) noexcept;
-        void DiscardLivePrepared(ICommandList*,Platform::LiveOutcome) noexcept;
-        void SubmitLiveWork(ICommandList* const*,uint32_t,bool,uint64_t) noexcept;
         struct RecordingState;
         struct ResourceRecord
         {
@@ -354,9 +316,6 @@ namespace dyf::RHI
 		std::unordered_set<const void*> m_borrowedTextures;
 		std::shared_ptr<void> Reference(const void* handle) const;
 		void Track(void* handle, void (*destroy)(IDevice&, void*), std::vector<std::shared_ptr<void>> dependencies = {});
-		void Track(void* handle, void (*destroy)(IDevice&, void*), std::vector<std::shared_ptr<void>> dependencies,
-            Platform::LiveObjectKind kind,uint64_t elements=0,uint64_t bytes=0,
-            const char* label="RHI resource");
         RecordingResources m_resources;
         std::shared_ptr<const RecordingResources> m_recordingResources;
         void UnregisterResource(const void* handle);

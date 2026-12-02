@@ -1,5 +1,4 @@
 #include "dyf/Scene.h"
-#include "../Platform/Profiler/CollectorInternal.h"
 #include <cmath>
 #include <algorithm>
 #include <iterator>
@@ -47,12 +46,9 @@ EntityID Scene::CreateEntity(MeshID mesh, MaterialID material,
         m_entityTransformRevisions.resize(count);
         throw;
     }
-    // 배열 추가가 모두 성공한 뒤 장면 변경 번호를 확정한다. 관측 객체 등록 실패는 장면 생성 실패로 확장하지 않는다.
+    // 배열 추가가 모두 성공한 뒤 장면 변경 번호를 확정한다.
     ++m_transformRevision;
     ++m_topologyRevision;
-    if(Platform::IsLiveCollectorEnabled()){ // 수집 중일 때만 객체 관측 ID를 추가하며 관측 예외는 무시한다.
-        try{m_liveEntities.resize(count+1,0);m_liveEntities[count]=Platform::RegisterLiveObject(nullptr,{Platform::LiveObjectKind::Entity,0,m_liveId,1,sizeof(Math::float4x4),"Scene entity"});}catch(...){}
-    }
     return static_cast<EntityID>(count);
 }
 
@@ -110,10 +106,9 @@ namespace
 
 }
 // Scene 자신이 수명 표식을 보유한다. Handle의 weak_ptr은 Scene의 생존 기간을 늘리지 않는다.
-// Scene 자신을 삭제하지 않는 shared_ptr을 수명 표식으로 갖고 관측 객체를 등록한다. Handle은 weak_ptr로 참조한다.
-Scene::Scene() : m_lifetime(this, [](Scene*) {}) {m_liveId=Platform::RegisterLiveObject(this,{Platform::LiveObjectKind::Scene,0,0,0,0,"Scene"});}
-// 등록된 객체와 장면의 관측 수명을 종료한다. 실제 데이터는 멤버 소멸로 정리된다.
-Scene::~Scene() {for(const auto id:m_liveEntities)Platform::RetireLiveObject(id);Platform::RetireLiveObject(m_liveId);}
+Scene::Scene() : m_lifetime(this, [](Scene*) {}) {}
+// 실제 데이터는 멤버 소멸로 정리된다.
+Scene::~Scene() = default;
 // 기하·인덱스·변환을 검증하고 메시·재질·객체를 만든다. 예외면 이 호출에서 추가한 메시·재질까지 되돌린다.
 EntityHandle Scene::Add(const MeshData& mesh,const MaterialDesc& material,const Math::float4x4& transform)
 {

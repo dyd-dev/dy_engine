@@ -1,5 +1,5 @@
 #include "TransparentRendering.h"
-#include "Platform/Profiler/RhiProfiler.h"
+#include "RHI/InternalAccess.h"
 #include "SceneAlgorithms.h"
 #include "ShaderLayout.h"
 #include <algorithm>
@@ -586,7 +586,7 @@ bool TransparentRendering::AddPasses(RenderGraph& graph,TextureHandle opaque,RGR
             noAreaSets=std::move(noAreaSets),noAreaReady,renderer=&renderer,lights](ICommandList* commands) {
             // All extension hooks and the final graph writer/barrier checks have
             // completed before this callback records either shading layer.
-            const bool noArea=noAreaReady && ProfilerAccess::GetCurrentNoAreaProof(*renderer,lights);
+            const bool noArea=noAreaReady && InternalAccess::GetCurrentNoAreaProof(*renderer,lights);
             if(noArea && !m_noAreaReported.exchange(true,std::memory_order_relaxed))
                 std::fprintf(stderr,"[AdvancedRendering] Transparent no-area specialization selected: final owned-light proof, matched PSO/resource sets.\n");
             ColorAttachment colors[2];colors[0].texture=target;colors[0].loadOp=LoadOp::Load;colors[0].storeOp=StoreOp::Store;

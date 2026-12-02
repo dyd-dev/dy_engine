@@ -1486,11 +1486,7 @@ static showcase::CinematicTask RunCinematic(int argc, char** argv,
                 << " lod=" << applied.enableLod << " lod_error=" << applied.lodPixelError
                 << " parallel=" << applied.enableParallelRenderGraph << " workers=" << applied.recordingThreadCount
                 << " live_profiling=";
-#ifdef DY_LIVE_PROFILING_ENABLED
-            output << 1;
-#else
             output << 0;
-#endif
             output << " frame_cpu_trace=";
 #ifdef DY_PROFILER_TRACING_ENABLED
             output << 1;

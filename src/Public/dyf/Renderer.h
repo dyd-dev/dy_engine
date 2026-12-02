@@ -15,7 +15,7 @@
 #include "dyf/RHI/Shader.h"
 #include "dyf/RHI/Format.h"
 
-namespace dyf::RHI { struct ProfilerAccess; }
+namespace dyf::RHI { struct InternalAccess; }
 
 namespace dyf
 {
@@ -370,14 +370,10 @@ public:
     RendererShaderDesc GetShaders() const;
 
 private:
-    friend struct RHI::ProfilerAccess;
-    std::uint64_t GetLiveSourceId() const noexcept;
+    friend struct RHI::InternalAccess;
     friend class ModelRenderer;
-    void InitializeLiveProfiling() noexcept;
-    bool PrepareLiveFrame(Platform::LiveFrameKey) noexcept;
-    bool BeginModelFrame(Platform::LiveFrameKey,bool& available) noexcept;
+    bool BeginModelFrame(bool& available) noexcept;
     void EndModelFrame() noexcept;
-    void PublishLiveGeometryAvailability(bool) noexcept;
     // 구현과 자원 배치를 공개 헤더 밖에 숨기는 PImpl 경계다. unique_ptr가 Impl을 단독 소유하고 소멸자는 구현 파일에서 실제 정리 코드를 호출한다.
     struct Impl;
     std::unique_ptr<Impl> m_impl;

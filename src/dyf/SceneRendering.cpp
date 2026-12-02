@@ -1,5 +1,4 @@
-#include "../Platform/Profiler/CollectorInternal.h"
-#include "../Platform/Profiler/RhiProfiler.h"
+#include "../RHI/InternalAccess.h"
 #include "RendererInternal.h"
 #include "OutputPresentation.h"
 #include "dyf/RHI/ICommandList.h"
@@ -48,14 +47,6 @@ bool Renderer::Impl::RenderScene(const Scene& scene, const Camera* selectedCamer
     surfaceProtectedInputs.clear();
     const uint64_t surfaceTransformRevision=scene.m_transformRevision;
     frameOpaqueDepthComplete=frameDepthPrepassValid=false;frameNoAreaLights=false;depthGeometryUnchanged=false;depthProtectedInputs.clear();
-    // main은 사용자 draw 배열의 존재만으로 라이브 제어 가용성을 먼저 게시한다. 실제 표준 호환 판정은 설정 적용 뒤 아래에서 따로 수행한다.
-    InitializeLiveProfiling();PublishLiveGeometryAvailability(draws!=nullptr);
-    // 장치 ID와 Renderer source ID에 현재 프레임을 묶는다. 이 문맥이 이후 업로드·패스·제출 이벤트의 출처를 연결한다.
-    Platform::LiveFrameScope liveFrame(Platform::FindLiveObject(device),liveId);
-    device->PrepareLiveControls(liveFrame.GetKey());
-    Platform::SetLiveObjectGauge(liveFrame.GetKey(),{Platform::LiveValueState::Ready,scene.GetEntityCount()});
-    // 정상/실패 반환 모두에서 남은 GPU scope를 빈 완료 핸들 경로로 넘긴다. 실제 draw 제출에 연결된 scope는 아래에서 completion과 함께 별도로 넘긴다.
-    struct LivePending {Impl& r;Platform::LiveFrameKey key;~LivePending(){r.m_profiler.SubmitGpuScopes({},key);}} livePending{*this,liveFrame.GetKey()};
     try
     {
         // 이번 프레임을 끝까지 확정하지 못하면 아틀라스 재사용 상태를 무효화한다. 부분적으로 기록/제출한 결과를 완성된 캐시라고 남기지 않는다.
@@ -71,13 +62,13 @@ bool Renderer::Impl::RenderScene(const Scene& scene, const Camera* selectedCamer
         } shadowFrame{*this};
         lastStatistics={};
         DY_PROFILE_CPU_ZONE_NAMED("Renderer::Impl::RenderScene");
-        if(!PrepareLiveFrame(liveFrame.GetKey()))return false; // 프레임 경계의 설정 적용 실패면 장면 기록을 시작하지 않는다.
+        if(!PrepareSettings())return false; // 프레임 경계의 설정 적용 실패면 장면 기록을 시작하지 않는다.
         if(draws && draws->size() != scene.GetEntityCount()) return RendererFailure("Draw input count must match the scene."); // 사용자 draw 배열 길이가 Scene 객체 수와 다르면 객체별 입력을 해석할 수 없다.
         // 사용자 입력이 없거나 모든 입력이 표준 기하이며 추가 자원·상수가 없는지 확인한다. 이 결과와 현재 셰이더 호환성을 합쳐 실제 렌더 경로를 정한다.
         const bool stockDraws=!draws || std::all_of(draws->begin(),draws->end(),[](const RendererDrawDesc& draw) {
             return draw.stockGeometry && draw.vertexResources.empty() && draw.inlineConstants.empty();
         });
-        // 이 값은 뒤의 배칭·컬링 경로가 사용한다. main에서는 여기서 라이브 제어의 가용성을 다시 게시하지 않는다.
+        // 이 값은 뒤의 배칭·컬링 경로가 사용한다.
         stockDrawInputs=stockDraws && UsesStockGeometry();
         if(config.advanced.enabled && config.enableHdrRendering && (!stockDraws || !UsesStockGeometry())) // 고급 HDR에 비표준 지오메트리/모션 입력을 섞은 요청은 명시적으로 실패한다.
             return RendererFailure("Advanced raster passes require stock-compatible geometry with matching surface and motion inputs.");
@@ -97,7 +88,6 @@ bool Renderer::Impl::RenderScene(const Scene& scene, const Camera* selectedCamer
             if(readback)*readback={}; // 정상 acquire 생략은 새 이미지가 없으므로 readback 결과를 비운다.
             // No commands or atlas writes occurred on an ordinary acquire skip.
             shadowFrame.committed=true;
-            livePreparedFrame=0;liveFrame.SetOutcome(Platform::LiveOutcome::Skipped);
             return true;
         }
         if(!selectedOutput) framePending=true; // 창 프레임을 확보한 경우에만 아직 Present로 닫지 않은 상태를 표시한다.
@@ -508,7 +498,7 @@ bool Renderer::Impl::RenderScene(const Scene& scene, const Camera* selectedCamer
             return RendererFailure("Pass resource preparation failed.");
         if(!frame.preparation->Close())
             return RendererFailure("Pass preparation command recording failed.");
-        if(RHI::ProfilerAccess::HasRecordedWork(*frame.preparation))
+        if(RHI::InternalAccess::HasRecordedWork(*frame.preparation))
         {
             if(!nativeDevice->PrepareCommandLists(&frame.preparation,1,1))
                 return RendererFailure("Pass preparation native recording failed.");
@@ -519,7 +509,6 @@ bool Renderer::Impl::RenderScene(const Scene& scene, const Camera* selectedCamer
             nativeDevice->DestroyCommandList(frame.preparation);
             frame.preparation=nullptr;
         }
-        m_profiler.PrepareGpuScopes(drawShadows?2u:1u);
         // 그래프 Compile은 패스 의존성과 실행 순서를 구성하며 shader 컴파일이나 GPU 실행을 뜻하지 않는다.
         if(!graph.Compile()) return RendererFailure("Scene RenderGraph compilation failed."); // 그래프 의존성/자원 구성 검증 실패면 실행하지 않는다.
         if(!m_environmentCapture) // 환경 캡처를 제외한 창·텍스처 Scene 프레임에 패스별 GPU timestamp 묶음을 준비한다.
@@ -588,12 +577,11 @@ bool Renderer::Impl::RenderScene(const Scene& scene, const Camera* selectedCamer
                 std::fputs("[Renderer] Main depth prepass active: early fragment tests, depth writes disabled, LessEqual.\n",stderr);
                 depthPrepassReported=true;
             }
-            m_profiler.SubmitGpuScopes(completion,liveFrame.GetKey());
             if(fixedOutput) outputPresentation->CommitFrame(); // 고정 타깃의 최종 자원 상태도 제출 성공 후 확정한다.
             canvasFrame.Commit();
             if(samples.packet.query && completion) { // 쿼리와 유효한 completion 펜스가 모두 있을 때만 비동기 GPU 표본을 수집기로 넘긴다. 넘긴 뒤 packet을 비워 지역 소멸자가 쿼리를 중복 반납하지 않게 한다.
                 samples.packet.completion=completion;
-                m_profiler.SubmitGpuSample(std::move(samples.packet),liveFrame.GetKey());
+                m_profiler.SubmitGpuSample(std::move(samples.packet));
                 samples.packet={};
             }
             // draw 제출의 펜스와 기록한 통계를 보관한다. 뒤의 readback 또는 Present가 실패해도 이미 제출한 작업이 취소되지는 않으므로 이 값은 유지한다.
@@ -626,8 +614,6 @@ bool Renderer::Impl::RenderScene(const Scene& scene, const Camera* selectedCamer
             DY_PROFILE_FRAME_MARK();
         }
         shadowFrame.committed=true;
-        // 이 Render 호출의 처리 성공을 게시한다. GPU 완료 증거는 별도의 completion 펜스와 완료된 timestamp 표본이다.
-        liveFrame.SetOutcome(Platform::LiveOutcome::Completed);
         return true;
     }
     // 중간 예외는 범위 보호 객체를 거쳐 정리한 후 stderr와 false로 전파한다. 부분 실패를 렌더 성공으로 숨기지 않는다.

@@ -1,9 +1,7 @@
-#include "../../Platform/Profiler/CollectorInternal.h"
 #include <dyf/Extends/Model/ModelRenderer.h>
 #include <dyf/Extends/Model/ModelScene.h>
 #include "ModelShaderAssets.h"
 #include "ModelSkinning.h"
-#include "../../Platform/Profiler/GpuTimestamp.h"
 #include "dyf/Image.h"
 #include "dyf/RHI/Buffer.h"
 #include "dyf/RHI/ICommandList.h"
@@ -40,15 +38,7 @@ struct ModelRenderer::ProfilingState
     {
         RHI::TimestampQueryHandle query = nullptr;
         RHI::FenceHandle completion;
-        Platform::LiveGpuSpan liveSpan;
-        std::optional<RHI::TimestampCalibration> calibration;
-        std::uint64_t submittedNs=0;
     };
-    Platform::LiveId id=0;
-    Platform::ControlRegistration skinningControl;
-    std::array<Platform::ControlRegistration,4> optimizationControls;
-    std::array<Platform::LiveId,4> optimizationRequests{};
-    std::array<Platform::ControlRegistration,4> catalog;
     std::deque<GpuSample> gpuSamples;
     std::array<RHI::TimestampQueryHandle,8> availableQueries{};
     uint32_t availableQueryCount = 0;
@@ -60,9 +50,6 @@ struct ModelRenderer::ProfilingState
 
 namespace
 {
-constexpr bool ModelOptimizationConfig::* ModelPolicies[]={&ModelOptimizationConfig::reuseFrameBuffers,&ModelOptimizationConfig::skipUnchangedUploads,&ModelOptimizationConfig::cacheStaticMeshes,&ModelOptimizationConfig::cacheInfluences};
-bool SameOptimizations(const ModelOptimizationConfig& a,const ModelOptimizationConfig& b) noexcept
-{for(const auto flag:ModelPolicies)if(a.*flag!=b.*flag)return false;return a.cacheSkinTransforms==b.cacheSkinTransforms;}
 template<class Cleanup>
 struct ScopeExit
 {
@@ -143,82 +130,10 @@ const char* ComputeSkinningUnavailable(const RHI::IDevice& device,const RHI::Sha
 }
 }
 
-ModelRenderer::ModelRenderer(Renderer& renderer) : m_renderer(renderer), m_profiling(std::make_unique<ProfilingState>()) {InitializeLiveProfiling();}
-
-void ModelRenderer::InitializeLiveProfiling() noexcept
-{
-    if(!Platform::IsLiveCollectorEnabled()||m_profiling->skinningControl.GetId())return;
-    try {
-        m_renderer.InitializeLiveProfiling();
-        const auto device=Platform::FindLiveObject(&m_renderer.GetDevice());
-        if(!m_profiling->id){m_profiling->id=Platform::RegisterLiveObject(this,{Platform::LiveObjectKind::Model,device,m_renderer.GetLiveSourceId(),0,0,"ModelRenderer"});m_liveAppliedMode=m_mode;}
-        Platform::ControlDesc desc;desc.device=device;desc.source=m_renderer.GetLiveSourceId();desc.owner=m_profiling->id;
-        desc.key="model.skinning";desc.label="Skinning execution";desc.kind=Platform::ControlKind::Enumeration;
-        desc.application=Platform::ControlApplication::ResourceRebuild;desc.appliedValue=std::int64_t(m_liveAppliedMode);
-        desc.choices={{0,"Vertex shader"},{1,"Compute pre-skin"},{2,"CPU"}};
-        desc.category=Platform::ControlCategory::Optimization;desc.description="Select Model deformation execution stage";desc.onPath="Compute pre-skin dispatch writes a vertex buffer before raster draws";desc.offPath="CPU evaluates and uploads deformed vertices; vertex mode deforms in raster/shadow passes";desc.conditions="CPU is available without compute; compute requires the device feature and an actual Model compute shader for this backend. Advanced rendering prepares shared deformed geometry for GPU modes.";desc.tradeoffs="CPU evaluation and vertex uploads versus compute output buffers/barriers or repeated vertex shader work; CPU/GPU scopes can overlap";
-        desc.writable=true;
-        m_profiling->skinningControl=Platform::RegisterControl(std::move(desc),[this](const Platform::ControlRequest& request,Platform::LiveFrameKey){
-            const auto mode=static_cast<SkinningExecutionMode>(std::get<std::int64_t>(request.value));
-            if(mode!=m_mode&&mode==SkinningExecutionMode::ComputePreSkin)
-            {
-                const auto reason=ComputeSkinningUnavailable(m_renderer.GetDevice(),ShaderDescription(2,GetModelComputeShader()));
-                if(*reason)return Platform::ControlApplyResult{Platform::ControlState::Failed,std::int64_t(m_mode),reason};
-            }
-            // The setter prepares Compute before changing the applied mode.
-            const bool applied=SetSkinningExecutionMode(mode);
-            return Platform::ControlApplyResult{applied?Platform::ControlState::Applied:Platform::ControlState::Failed,std::int64_t(m_mode),applied?"":"Skinning execution mode could not be applied"};
-        });
-        const char* keys[]={"model.frameBufferReuse","model.skipUnchangedUploads","model.staticMeshCache","model.influenceCache"};
-        const char* descriptions[]={"Reuse completed Model frame resources","Skip equal Model upload bytes","Reuse immutable compute input meshes","Reuse packed and validated skin influences"};
-        const char* onPaths[]={"Retain size/stride/usage-compatible buffers and per-frame sets","Compare cached bytes before recording uploads","Keep each immutable source mesh's compute input buffer","Compare immutable mesh ownership before reusing packed influences"};
-        const char* offPaths[]={"Wait for a completed frame slot and replace its buffers/sets","Upload every used palette/morph input each frame","Recreate each used compute input mesh once per frame","Pack, validate and upload the complete influences each frame"};
-        for(std::size_t i=0;i<m_profiling->optimizationControls.size();++i){Platform::ControlDesc d;d.device=device;d.source=m_renderer.GetLiveSourceId();d.owner=m_profiling->id;d.key=keys[i];d.label=descriptions[i];d.description=descriptions[i];d.category=Platform::ControlCategory::Optimization;d.appliedValue=m_optimizationConfig.*ModelPolicies[i];d.onPath=onPaths[i];d.offPath=offPaths[i];d.conditions=i==2?"Model ComputePreSkin path; immutable source meshes only, morphed inputs remain dynamic":"Model preparation after the frame boundary; per-entity palette checks and completion waits remain enabled";d.tradeoffs="CPU comparisons and retained buffers versus upload/allocation/command work; failed submissions still roll back";
-            if(i==2&&m_mode!=SkinningExecutionMode::ComputePreSkin){d.writable=false;d.unavailableReason="Static mesh input cache is used only by ComputePreSkin";}
-            m_profiling->optimizationControls[i]=Platform::RegisterControl(std::move(d),[this,i](const Platform::ControlRequest& request,Platform::LiveFrameKey){auto next=GetOptimizationConfig();next.*ModelPolicies[i]=std::get<bool>(request.value);SetOptimizationConfig(next);m_profiling->optimizationRequests[i]=request.request;return Platform::ControlApplyResult{Platform::ControlState::PendingApply,m_optimizationConfig.*ModelPolicies[i],{}};});
-        }
-        const char* catalogKeys[]={"model.frameDescriptorCache","model.lazyUploadCommands","model.sharedAnimationPalettes","model.zeroMorphSkip"};
-        const char* descriptionsReadOnly[]={"Cache per-frame Model compute resource sets","Acquire Model upload commands only when needed","Share eligible animation palettes","Skip zero-weight morph targets"};
-        const char* conditionsReadOnly[]={"Completed frame resources and matching compute bindings","Model preparation with no uploads or dispatches can return without an upload command list","ModelScene animation/skin evaluation; updates outside Render have no current source-frame attribution","ModelScene morph evaluation; updates outside Render have no current source-frame attribution"};
-        for(std::size_t i=0;i<m_profiling->catalog.size();++i){Platform::ControlDesc d;d.device=device;d.source=m_renderer.GetLiveSourceId();d.owner=m_profiling->id;d.key=catalogKeys[i];d.label=descriptionsReadOnly[i];d.description=descriptionsReadOnly[i];d.category=Platform::ControlCategory::Optimization;d.appliedValue=true;d.writable=false;d.onPath=conditionsReadOnly[i];d.offPath="No equivalent runtime reference path is implemented";d.conditions=conditionsReadOnly[i];d.tradeoffs=i<2?"Observation only; a separate equivalent experiment is needed":"Animation evaluation may occur outside the render frame; separate observation/experiment is needed";d.unavailableReason=d.offPath;m_profiling->catalog[i]=Platform::RegisterControl(std::move(d),{});}
-    } catch(...) {}
-}
-
-void ModelRenderer::PublishLiveAvailability() noexcept
-{
-    if(!m_profiling->skinningControl.GetId())return;
-    // Lack of compute must not disable switching between CPU and vertex modes.
-    // The compute choice reports its own precise failure when requested.
-    Platform::PublishControlAvailability(m_profiling->skinningControl.GetId(),true,"");
-    const bool compute=m_mode==SkinningExecutionMode::ComputePreSkin;Platform::PublishControlAvailability(m_profiling->optimizationControls[2].GetId(),compute,compute?"":"Static mesh input cache is used only by ComputePreSkin");
-}
-
-void ModelRenderer::PrepareLiveFrame(Platform::LiveFrameKey frame) noexcept
-{
-    if(m_pendingOptimizationConfig){m_optimizationConfig=*m_pendingOptimizationConfig;m_pendingOptimizationConfig.reset();}
-    if(!Platform::IsLiveCollectorEnabled())return;
-    PublishLiveAvailability();
-    Platform::NotifyLiveSettingsApplied(m_renderer.GetLiveSourceId(),frame,m_liveAppliedMode!=m_mode||!SameOptimizations(m_liveAppliedOptimizationConfig,m_optimizationConfig));
-    m_liveAppliedMode=m_mode;
-    m_liveAppliedOptimizationConfig=m_optimizationConfig;
-    Platform::PublishControlValue(m_profiling->skinningControl.GetId(),std::int64_t(m_mode));
-    for(std::size_t i=0;i<m_profiling->optimizationControls.size();++i)Platform::PublishControlValue(m_profiling->optimizationControls[i].GetId(),m_optimizationConfig.*ModelPolicies[i]);
-    Platform::PollControls(m_profiling->id,frame);
-    PublishLiveAvailability();
-    if(m_pendingOptimizationConfig){m_optimizationConfig=*m_pendingOptimizationConfig;m_pendingOptimizationConfig.reset();}
-    Platform::NotifyLiveSettingsApplied(m_renderer.GetLiveSourceId(),frame,!SameOptimizations(m_liveAppliedOptimizationConfig,m_optimizationConfig));
-    for(std::size_t i=0;i<m_profiling->optimizationControls.size();++i){const bool value=m_optimizationConfig.*ModelPolicies[i];if(m_profiling->optimizationRequests[i]){Platform::CompleteControl(m_profiling->optimizationRequests[i],frame,value);m_profiling->optimizationRequests[i]=0;}Platform::PublishControlValue(m_profiling->optimizationControls[i].GetId(),value);}
-    m_liveAppliedOptimizationConfig=m_optimizationConfig;
-    m_liveAppliedMode=m_mode;
-    Platform::PublishControlValue(m_profiling->skinningControl.GetId(),std::int64_t(m_mode));
-}
+ModelRenderer::ModelRenderer(Renderer& renderer) : m_renderer(renderer), m_profiling(std::make_unique<ProfilingState>()) {}
 
 ModelRenderer::~ModelRenderer()
 {
-    for(auto& control:m_profiling->optimizationControls)control=Platform::ControlRegistration{};
-    for(auto& control:m_profiling->catalog)control=Platform::ControlRegistration{};
-    m_profiling->skinningControl=Platform::ControlRegistration{};
-    Platform::RetireLiveObject(m_profiling->id);
     (void)RestoreShaders();
     auto& device = m_renderer.GetDevice();
     ReleaseFrameBuffers();
@@ -444,21 +359,6 @@ void ModelRenderer::CollectGpuSamples()
             const uint64_t mask = bits == 64 ? UINT64_MAX : (uint64_t{1} << bits) - 1;
             m_gpuMilliseconds = ((ticks[1] - ticks[0]) & mask) * period / 1e6;
         }
-        if(sample.liveSpan.id)
-        {
-            auto span=sample.liveSpan;
-            span.outcome=Platform::LiveOutcome::Completed;
-            span.duration.state=Platform::LiveValueState::Unavailable;
-            if(read && validClock)
-            {
-                const auto mask=bits==64?UINT64_MAX:(std::uint64_t(1)<<bits)-1;
-                span.duration={Platform::LiveValueState::Ready,double((ticks[1]-ticks[0])&mask)*period/1e6};
-                if(sample.calibration)
-                    Platform::Detail::CalibrateGpuSpan(span,*sample.calibration,ticks[0],ticks[1],
-                        Platform::FindLiveObject(&device),sample.submittedNs,Platform::LiveNowNs());
-            }
-            Platform::RecordLiveGpuSpan(span);
-        }
         // The completion fence also covers the query writes. Reset only when
         // this completed query is acquired for another deformation submission.
         if(m_profiling->availableQueryCount < m_profiling->availableQueries.size())
@@ -470,9 +370,7 @@ void ModelRenderer::CollectGpuSamples()
 
 bool ModelRenderer::Prepare(const ModelScene& scene)
 {
-#if defined(DY_LIVE_PROFILING_ENABLED) || defined(DY_PROFILER_TRACING_ENABLED)
-    Platform::CpuScope prepareTiming(Platform::LiveStage::CpuPrepare,"Model preparation");
-#endif
+    DY_PROFILE_CPU_ZONE_NAMED("Model preparation");
     static_assert(sizeof(ModelVertex) == 64 && offsetof(ModelVertex, cr) == 48);
     static_assert(sizeof(SkinInfluence) == 48 && offsetof(SkinInfluence, dqBlendWeight) == 32);
     static_assert(sizeof(SkinJointMatrices) == 176);
@@ -981,7 +879,6 @@ bool ModelRenderer::Prepare(const ModelScene& scene)
             std::memcpy(draw.inlineConstants.data(), constants.data(), sizeof(constants));
         }
     }
-    Platform::LiveGpuSpan liveCompute;
     RHI::TimestampQueryHandle query = nullptr;
     ScopeExit discardQuery{[&] { if(query) device.DestroyTimestampQuery(query); }};
     for(size_t index = 0; index < m_meshBuffers.size(); ++index)
@@ -992,17 +889,14 @@ bool ModelRenderer::Prepare(const ModelScene& scene)
         }
     if(compute && needsCompute && prepared && acquire())
     {
-        if(Platform::IsLiveCollectorEnabled()){const auto context=Platform::GetLiveContext();liveCompute.id=Platform::AllocateLiveId();liveCompute.frame=context.frame;liveCompute.appliedRevision=context.appliedRevision;liveCompute.owner=m_profiling->id;liveCompute.scope=Platform::LiveGpuScope::ModelCompute;liveCompute.duration.state=device.Supports(RHI::Feature::TimestampQuery)?Platform::LiveValueState::Pending:Platform::LiveValueState::Unsupported;}
         if(device.Supports(RHI::Feature::TimestampQuery))
         {
             if(m_profiling->availableQueryCount)
                 query = m_profiling->availableQueries[--m_profiling->availableQueryCount];
             else if(m_profiling->gpuSamples.size() < m_profiling->availableQueries.size())
                 query = device.CreateTimestampQuery({2});
-            if(liveCompute.id && !query) liveCompute.duration.state = Platform::LiveValueState::Unavailable;
         }
         if(query) { commands->ResetTimestamps(query, 0, 2); commands->WriteTimestamp(query, 0); }
-        if(liveCompute.id)liveCompute.begin.command=commands->GetLiveCommandPosition();
         // Immutable mesh inputs are shared by independent deformation outputs.
         // Keep them readable until the whole compute batch has been recorded.
         std::vector<RHI::BufferHandle> sources;
@@ -1094,7 +988,6 @@ bool ModelRenderer::Prepare(const ModelScene& scene)
         }
         commands->ResourceBarrier(after.data(), static_cast<uint32_t>(after.size()));
         if(query) commands->WriteTimestamp(query, 1);
-        if(liveCompute.id)liveCompute.end.command=commands->GetLiveCommandPosition();
     }
     // Shrink completed-slot storage to this scene's working set (no historical entity cache).
     for(size_t index = cursor; index < frame.buffers.size(); ++index) device.DestroyBuffer(frame.buffers[index].buffer);
@@ -1123,20 +1016,14 @@ bool ModelRenderer::Prepare(const ModelScene& scene)
     submitted = prepared && closed && device.Submit({&commands, 1, nullptr, 0}, completion);
     // Publish ownership before an allocation in the timestamp handoff can throw.
     if(submitted) frame.completion = completion;
-    if(liveCompute.id){liveCompute.begin.submission=liveCompute.end.submission=device.GetLiveSubmissionId(completion);liveCompute.outcome=submitted?Platform::LiveOutcome::Submitted:Platform::LiveOutcome::Failed;if(!submitted)liveCompute.duration.state=Platform::LiveValueState::Unavailable;Platform::RecordLiveGpuSpan(liveCompute);}
-    if(query && submitted) { std::optional<RHI::TimestampCalibration> calibration;if(liveCompute.id){RHI::TimestampCalibration pair;if(device.GetTimestampCalibration(pair))calibration=pair;}m_profiling->gpuSamples.push_back({query, completion,liveCompute,calibration,Platform::LiveNowNs()}); query = nullptr; }
+    if(query && submitted) { m_profiling->gpuSamples.push_back({query, completion}); query = nullptr; }
     if(!submitted) return Failure("Model deformation upload or compute submission failed.");
     return true;
 }
 
 bool ModelRenderer::RenderScene(const ModelScene& scene, const Camera* camera, const Canvas* overlay, Image* readback)
 {
-    InitializeLiveProfiling();
-    m_renderer.PublishLiveGeometryAvailability(true);
-    Platform::LiveFrameScope liveFrame(Platform::FindLiveObject(&m_renderer.GetDevice()),m_renderer.GetLiveSourceId());
-    m_renderer.GetDevice().PrepareLiveControls(liveFrame.GetKey());
     bool rendered = false;
-    bool skipped = false;
     bool drawAttempted = false;
     RHI::FenceHandle previousDraw;
     uint32_t consumedHistoryFrame = UINT32_MAX;
@@ -1155,7 +1042,7 @@ bool ModelRenderer::RenderScene(const ModelScene& scene, const Camera* camera, c
     {
         if(readback) *readback = {};
         CollectGpuSamples();
-        PrepareLiveFrame(liveFrame.GetKey());
+        if(m_pendingOptimizationConfig){m_optimizationConfig=*m_pendingOptimizationConfig;m_pendingOptimizationConfig.reset();}
         const auto& config = m_renderer.GetConfig();
         const bool stockGeometry = config.advanced.enabled && config.enableHdrRendering;
         if(stockGeometry && std::any_of(m_shaderBytes.begin(), m_shaderBytes.end(),
@@ -1171,10 +1058,10 @@ bool ModelRenderer::RenderScene(const ModelScene& scene, const Camera* camera, c
             // Apply pending output settings and acquire before CPU/GPU deformation.
             // Renderer takes frame cleanup ownership when it begins its draw path.
             bool available = false;
-            if(m_renderer.BeginModelFrame(liveFrame.GetKey(),available))
+            if(m_renderer.BeginModelFrame(available))
             {
                 if(available) prepared = Prepare(scene);
-                else {rendered = true;skipped = true;}
+                else rendered = true;
             }
         }
         if(prepared)
@@ -1210,7 +1097,6 @@ bool ModelRenderer::RenderScene(const ModelScene& scene, const Camera* camera, c
     catch(...) { (void)Failure("Model rendering failed."); }
     // 성공, 준비 실패, 예외 경로 모두 복원을 예약한 후 호출자에게 돌아간다.
     const bool restored = RestoreShaders();
-    liveFrame.SetOutcome(rendered&&restored?(skipped?Platform::LiveOutcome::Skipped:Platform::LiveOutcome::Completed):Platform::LiveOutcome::Failed);
     if(!rendered || !restored) InvalidateHistory();
     return rendered && restored;
 }

@@ -1,6 +1,4 @@
 #pragma once
-#include "dyf/Platform/Profiler.h"
-
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -15,19 +13,6 @@
 #include "Rendering.h"
 #include "Binding.h"
 #include "Backend/StateTable.h"
-
-namespace dyf { class ModelRenderer; }
-
-namespace dyf::Platform
-{
-    class FrameProfiler;
-    struct LiveCommandRef;
-    struct LiveContext;
-    struct LiveEvent;
-    enum class LiveCommandKind : std::uint8_t;
-    enum class LiveEventKind : std::uint8_t;
-    enum class LiveOutcome : std::uint8_t;
-}
 
 namespace dyf::RHI
 {
@@ -171,28 +156,14 @@ namespace dyf::RHI
 		virtual bool CloseNative() = 0;
 
 	private:
-        friend struct ProfilerAccess;
-        friend class dyf::ModelRenderer;
-        friend class Platform::FrameProfiler;
-        Platform::LiveCommandRef GetLiveCommandPosition() const noexcept;
-        struct LiveDeferred;
-        std::unique_ptr<LiveDeferred> m_liveDeferred;
-        void DeferLiveEvent(const Platform::LiveEvent&) noexcept;
-        void FlushLiveDeferred(Platform::LiveContext) noexcept;
-        void DiscardLiveDeferred() noexcept;
-        void RecordLiveCommand(Platform::LiveCommandKind,std::array<int64_t,5> arguments={},
-            const void* resource=nullptr,uint64_t elements=0,uint64_t bytes=0,uint64_t operations=1) noexcept;
-        void RecordLiveCommand(Platform::LiveCommandKind,std::array<int64_t,5> arguments,
-            const void* resource,uint64_t elements,uint64_t bytes,uint64_t operations,
-            Platform::LiveEventKind kind,bool fullUpload=false,const char* label=nullptr) noexcept;
-        void RecordLiveResourceLink(std::uint64_t,std::uint64_t) noexcept;
-        void RecordLiveInfo(Platform::LiveEvent) noexcept;
-        void FinishLiveRecording(Platform::LiveOutcome,bool terminal=false) noexcept;
-        void RecordLiveBindings(std::uint64_t,Platform::LiveCommandKind) noexcept;
+        // Recording lookups, recent states and inline-constant coverage (src/RHI/RecordingCache.h).
+        struct RecordingCache;
+        std::unique_ptr<RecordingCache> m_recordingCache;
 		friend class IDevice;
         friend class RenderGraph;
         friend class RenderGraphPass;
         friend class RecordedCommandList;
+        friend struct InternalAccess;
         static ICommandList* CreateRecorded();
         using StateMap=std::map<std::tuple<uintptr_t,uint32_t,uint32_t>,ResourceState>;
         Backend::StateTable<StateMap::key_type,CommandStateSummary,Backend::SubresourceHash> m_closedStates;

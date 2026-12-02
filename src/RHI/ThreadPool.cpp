@@ -1,7 +1,6 @@
 #include "ThreadPool.h"
 #include "dyf/Platform/WakeEvent.h"
 #include "dyf/Platform/Profiler.h"
-#include "../Platform/Profiler/CollectorInternal.h"
 #include <algorithm>
 #include <atomic>
 #include <exception>
@@ -46,9 +45,6 @@ struct ThreadPool::Batch
     std::atomic<bool> completed{false};
     CallerCompletion* completion;
     std::exception_ptr failure;
-#ifdef DY_LIVE_PROFILING_ENABLED
-    const Platform::LiveContext liveContext = Platform::GetLiveContext();
-#endif
     Batch(const void* state, BatchTask callback, uint32_t size, uint32_t workers, CallerCompletion* wake)
         : context(state), task(callback), count(size), participants(workers), remaining(workers), completion(wake) {}
 };
@@ -135,12 +131,7 @@ void ThreadPool::RunBatch(uint32_t count, const void* context, BatchTask task)
 void ThreadPool::ExecuteBatch(Batch& batch, uint32_t worker)
 {
     {
-#ifdef DY_LIVE_PROFILING_ENABLED
-        Platform::LiveContextScope restored(batch.liveContext);
-#endif
-#if defined(DY_LIVE_PROFILING_ENABLED) || defined(DY_PROFILER_TRACING_ENABLED)
-        Platform::CpuScope timing(Platform::LiveStage::CpuPrepare, "ThreadPool tasks");
-#endif
+        DY_PROFILE_CPU_ZONE_NAMED("ThreadPool tasks");
         for(;;)
         {
             auto item = batch.next.load(std::memory_order_relaxed);

@@ -1,4 +1,4 @@
-#include "../Platform/Profiler/CollectorInternal.h"
+#include "dyf/Platform/Profiler.h"
 #include <cstdio>
 #include "dyf/RHI/IDevice.h"
 #include "dyf/RHI/ICommandList.h"
@@ -6,8 +6,7 @@
 #include "dyf/RHI/Readback.h"
 #include "ThreadPool.h"
 #include "dyf/RHI/Query.h"
-#include "dyf/RHI/Backend/Observation.h"
-#include "../Platform/Profiler/RhiProfiler.h"
+#include "RecordingCache.h"
 #include <chrono>
 #include <deque>
 #include <new>
@@ -16,71 +15,6 @@
 
 namespace dyf::RHI
 {
-#if defined(DY_LIVE_PROFILING_ENABLED) || defined(DY_PROFILER_TRACING_ENABLED)
-struct Backend::ReadbackTrace::State
-{
-    Platform::LiveId resource=0,submission=0;
-    uint64_t bytes=0;
-    std::optional<LiveRhiScope> scope;
-    State(TextureHandle texture,uint64_t size) noexcept
-        :resource(Platform::FindLiveObject(texture)),bytes(size) {}
-};
-Backend::ReadbackTrace::ReadbackTrace(TextureHandle texture,uint64_t bytes) noexcept
-    :m_state(new(std::nothrow) State(texture,bytes)) {}
-Backend::ReadbackTrace::~ReadbackTrace()=default;
-void Backend::ReadbackTrace::Copy() noexcept
-{
-    if(!m_state)return;
-    auto& state=*m_state;
-    state.scope.emplace(Platform::LiveEventKind::CpuWork,Platform::LiveStage::NativeTranslate,"Readback: record texture copy");
-    state.scope->event.resource=state.resource;
-    state.scope->event.bytes=state.bytes;state.scope->event.operations=1;
-    state.scope->event.outcome=Platform::LiveOutcome::Failed;
-}
-void Backend::ReadbackTrace::Submit() noexcept
-{
-    if(!m_state)return;
-    auto& state=*m_state;
-    state.submission=Platform::IsLiveCollectorEnabled()?Platform::AllocateLiveId():0;
-    state.scope.emplace(Platform::LiveEventKind::CpuWork,Platform::LiveStage::Submit,"Readback: native submission");
-    state.scope->event.resource=state.resource;state.scope->event.submission=state.submission;
-    state.scope->event.operations=1;state.scope->event.outcome=Platform::LiveOutcome::Failed;
-}
-void Backend::ReadbackTrace::Wait() noexcept
-{
-    if(!m_state)return;
-    auto& state=*m_state;
-    state.scope.emplace(Platform::LiveEventKind::Wait,Platform::LiveStage::Submit,"Readback: native wait");
-    state.scope->event.resource=state.resource;state.scope->event.submission=state.submission;
-    state.scope->event.operations=1;state.scope->event.outcome=Platform::LiveOutcome::Failed;
-}
-void Backend::ReadbackTrace::Finish(bool success) noexcept
-{
-    if(!m_state || !m_state->scope)return;
-    auto& state=*m_state;
-    auto& event=state.scope->event;
-    const bool wait=event.kind==Platform::LiveEventKind::Wait;
-    const bool submit=event.stage==Platform::LiveStage::Submit&&!wait;
-    event.outcome=!success?Platform::LiveOutcome::Failed:
-        wait?Platform::LiveOutcome::Completed:submit?Platform::LiveOutcome::Submitted:Platform::LiveOutcome::Observed;
-    state.scope.reset();
-    if(success&&submit&&state.submission)
-        Platform::SetLiveGpuCoverage(Platform::GetLiveContext().frame,false);
-    if(success&&wait)RecordLiveReadbackCompletion(state.submission,state.resource);
-}
-#endif
-#ifdef DY_LIVE_PROFILING_ENABLED
-void Backend::ObserveUploadPage(uint64_t bytes,bool reused) noexcept
-{
-    const auto context=Platform::GetLiveContext();
-    if(!context.frame.frame||!Platform::IsLiveCollectorEnabled())return;
-    Platform::LiveEvent event;event.id=Platform::AllocateLiveId();event.context=context;
-    event.kind=Platform::LiveEventKind::UploadMemory;event.stage=Platform::LiveStage::NativeTranslate;
-    event.arguments[0]=reused?1:0;event.bytes=bytes;event.operations=1;
-    Platform::RecordLiveEvent(event);
-}
-#endif
-
 ResourceSet::ResourceSet(const ResourceSetDesc& desc) : m_pipeline(desc.pipeline)
 {
     if(!m_pipeline || (desc.bindingCount && !desc.bindings))
@@ -109,35 +43,14 @@ ResourceSet::ResourceSet(const ResourceSetDesc& desc) : m_pipeline(desc.pipeline
     }
 }
 
-Texture::~Texture()
-{
-    Platform::RetireLiveObject(Platform::FindLiveObject(this));
-}
+Texture::~Texture()=default;
 
-namespace
-{
-const char* LiveShaderStage(ShaderStage stage) noexcept
-{
-    switch(stage)
-    {case ShaderStage::Vertex:return "Vertex";case ShaderStage::Fragment:return "Fragment";
-     case ShaderStage::Compute:return "Compute";case ShaderStage::Hull:return "Hull";
-     case ShaderStage::Domain:return "Domain";case ShaderStage::Mesh:return "Mesh";default:return "Unknown";}
-}
-const char* LiveTopology(PrimitiveTopology topology) noexcept
-{
-    switch(topology)
-    {case PrimitiveTopology::PointList:return "PointList";case PrimitiveTopology::LineList:return "LineList";
-     case PrimitiveTopology::TriangleList:return "TriangleList";case PrimitiveTopology::TriangleStrip:return "TriangleStrip";
-     case PrimitiveTopology::PatchList:return "PatchList";default:return "Undefined";}
-}
-}
 struct IDevice::RecordingState
 {
     struct RetiredResource
     {
         void* object;
         void (*destroy)(IDevice&,void*);
-        Platform::LiveId liveId;
         std::vector<std::shared_ptr<void>> dependencies;
         RetiredResource* next=nullptr;
     };
@@ -207,10 +120,7 @@ void IDevice::UnregisterResource(const void* handle)
     m_resources.erase(resource);
 }
 
-IDevice::IDevice() : m_recording(std::make_shared<RecordingState>())
-{
-    GetLiveState();
-}
+IDevice::IDevice() : m_recording(std::make_shared<RecordingState>()) {}
 
 void IDevice::RequireOwnerThread() const
 {
@@ -247,32 +157,13 @@ void IDevice::DrainRetiredResources() noexcept
             auto last=first;
             while(last!=m_resourceStates.end() && std::get<0>(last->first)==key)++last;
             m_resourceStates.erase(first,last);
-            if(m_nativeResourcesAlive)
-            {
-                retired->destroy(*this,retired->object);
-                Platform::RetireLiveObject(retired->liveId);
-            }
-            else
-            {
-                Platform::LiveEvent event;event.context=Platform::GetLiveContext();event.resource=retired->liveId;
-                event.kind=Platform::LiveEventKind::CpuWork;event.stage=Platform::LiveStage::Data;
-                event.outcome=Platform::LiveOutcome::Unknown;Platform::RecordLiveEvent(event);
-            }
+            if(m_nativeResourcesAlive) retired->destroy(*this,retired->object);
             delete retired; // Releasing dependencies may publish further nodes.
         }
     }
-    PublishLiveResources();
     m_recording->draining=false;
 }
-IDevice::~IDevice()
-{
-    StopLiveProfiling();
-    if(m_live)
-    {
-        Platform::RetireLiveObject(m_live->recordingSource);
-        Platform::RetireLiveObject(m_live->device);
-    }
-}
+IDevice::~IDevice()=default;
 UploadMemoryStatistics IDevice::GetUploadMemoryStatistics() const
 {
     return GetUploadMemoryStatisticsNative();
@@ -382,34 +273,21 @@ TimestampQueryHandle IDevice::CreateTimestampQuery(const TimestampQueryDesc& des
     RequireOwnerThread();
     if(!desc.count || !Supports(Feature::TimestampQuery)) return nullptr;
     auto* query=CreateTimestampQueryNative(desc);
-    Track(query,[](IDevice& device,void* object){device.DestroyTimestampQueryNative(static_cast<TimestampQueryHandle>(object));},
-        {},Platform::LiveObjectKind::Query,desc.count,uint64_t(desc.count)*sizeof(uint64_t));
+    Track(query,[](IDevice& device,void* object){device.DestroyTimestampQueryNative(static_cast<TimestampQueryHandle>(object));});
     return query;
 }
 void IDevice::DestroyTimestampQuery(TimestampQueryHandle query)
 {
     RequireOwnerThread();
-    RecordLiveRelease(query);
     UnregisterResource(query);
 }
 bool IDevice::ReadTimestamps(TimestampQueryHandle query,uint32_t first,uint32_t count,uint64_t* ticks)
-{return ReadTimestampsInternal(query,first,count,ticks,true);}
-
-bool IDevice::ReadTimestampsInternal(TimestampQueryHandle query,uint32_t first,uint32_t count,uint64_t* ticks,bool observe)
 {
     RequireOwnerThread();
-    auto* live=observe?GetLiveState():nullptr;
-    Platform::LiveFrameScope frame(live?live->device:0,live?live->device:0);
-    frame.SetOutcome(Platform::LiveOutcome::Failed);
-    LiveRhiScope scope(Platform::LiveEventKind::CpuWork,Platform::LiveStage::Output,"Read timestamps",observe);
-    scope.event.resource=Platform::FindLiveObject(query);scope.event.arguments={first,count};scope.event.operations=1;
-    scope.event.outcome=Platform::LiveOutcome::Failed;
+    DY_PROFILE_CPU_ZONE_NAMED("Read timestamps");
     if(!Reference(query) || !ticks || !count || first>=query->GetCount() || count>query->GetCount()-first)
-    {frame.SetOutcome(Platform::LiveOutcome::Failed);return false;}
-    const bool ready=ReadTimestampsNative(query,first,count,ticks);
-    scope.event.outcome=ready?Platform::LiveOutcome::Completed:Platform::LiveOutcome::Unknown;
-    if(ready)scope.event.bytes=uint64_t(count)*sizeof(uint64_t);
-    frame.SetOutcome(scope.event.outcome);return ready;
+        return false;
+    return ReadTimestampsNative(query,first,count,ticks);
 }
 bool IDevice::GetTimestampCalibration(TimestampCalibration& calibration) const
 {
@@ -444,15 +322,9 @@ bool IDevice::IsLost() const
 bool IDevice::WaitIdle()
 {
     RequireOwnerThread();
-    auto* live=GetLiveState();
-    Platform::LiveFrameScope frame(live?live->device:0,live?live->device:0);
-    LiveRhiScope scope(Platform::LiveEventKind::Wait,Platform::LiveStage::Submit,"WaitIdle");
-    frame.SetOutcome(Platform::LiveOutcome::Failed);scope.event.outcome=Platform::LiveOutcome::Failed;scope.event.operations=1;
+    DY_PROFILE_CPU_ZONE_NAMED("WaitIdle");
     const bool complete=WaitIdleNative();
     DrainRetiredResources();
-    PumpLiveWork();
-    scope.event.operations=1;scope.event.outcome=complete?Platform::LiveOutcome::Completed:Platform::LiveOutcome::Failed;
-    frame.SetOutcome(scope.event.outcome);
     return complete;
 }
 
@@ -504,24 +376,9 @@ bool IDevice::BeginFrame()
 {
     RequireOwnerThread();
     if(m_frameActive) return true;
-    PumpLiveWork();
-    auto* live=GetLiveState();
-    if(live)
-    {live->frame=Platform::BeginLiveFrame(live->device,live->device);live->hasFrame=live->frame.key.frame!=0;PrepareLiveControls(live->frame.key);}
-    LiveRhiScope scope(Platform::LiveEventKind::Output,Platform::LiveStage::Output,"BeginFrame / acquire");
-    scope.event.operations=1;
+    DY_PROFILE_CPU_ZONE_NAMED("BeginFrame / acquire");
     InvalidateBackBuffers();
     m_frameActive = BeginFrameNative();
-    if(live)
-    {
-        scope.event.outcome=m_frameActive?Platform::LiveOutcome::Observed:
-            (m_hasSwapchain&&!IsLostNative()?Platform::LiveOutcome::Skipped:Platform::LiveOutcome::Failed);
-        if(scope.event.outcome==Platform::LiveOutcome::Skipped)
-        {scope.event.kind=Platform::LiveEventKind::Wait;scope.event.id=scope.event.context.frame.frame;}
-        scope.Finish();
-        if(!m_frameActive&&live->hasFrame)
-        {Platform::EndLiveFrame(live->frame,scope.event.outcome);live->hasFrame=false;}
-    }
     return m_frameActive;
 }
 
@@ -533,16 +390,9 @@ bool IDevice::Present()
     const auto state = m_resourceStates.find({reinterpret_cast<uintptr_t>(backBuffer),0,0});
     if(!backBuffer || state == m_resourceStates.end() || state->second != ResourceState::Present)
     {std::fprintf(stderr, "[RHI] dyf::RHI: Submit the backbuffer transition to Present before presenting.\n");return false;}
-    LiveRhiScope scope(Platform::LiveEventKind::Output,Platform::LiveStage::Output,"Present");
-    scope.event.commandKind=Platform::LiveCommandKind::Present;
-    scope.event.resource=Platform::FindLiveObject(backBuffer);scope.event.operations=1;
-    if(m_live)scope.event.submission=m_live->backBufferSubmission;
+    DY_PROFILE_CPU_ZONE_NAMED("Present");
     const bool presented = PresentNative();
     m_frameActive = false;
-    scope.event.outcome=presented&&!IsLostNative()?Platform::LiveOutcome::Completed:Platform::LiveOutcome::Failed;
-    scope.Finish();
-    if(m_live&&m_live->hasFrame)
-    {Platform::EndLiveFrame(m_live->frame,scope.event.outcome);m_live->hasFrame=false;}
     if(!presented || IsLostNative()) {std::fprintf(stderr, "[RHI] dyf::RHI: Presentation failed.\n");return false;}
     return true;
 }
@@ -557,20 +407,12 @@ std::shared_ptr<void> IDevice::Reference(const void* handle) const
 
 void IDevice::Track(void* handle,void (*destroy)(IDevice&,void*),std::vector<std::shared_ptr<void>> dependencies)
 {
-    Track(handle,destroy,std::move(dependencies),Platform::LiveObjectKind::Entity);
-}
-void IDevice::Track(void* handle, void (*destroy)(IDevice&, void*),
-    std::vector<std::shared_ptr<void>> dependencies,Platform::LiveObjectKind kind,uint64_t elements,uint64_t bytes,const char* label)
-{
     if(!handle) return;
-    Platform::LiveId liveId=0;
-    if(auto* live=GetLiveState())liveId=Platform::RegisterLiveObject(handle,
-        {kind,live->device,Platform::GetLiveContext().owner,elements,bytes,label});
     RecordingState::RetiredResource* retired=nullptr;
-    try {retired=new RecordingState::RetiredResource{handle,destroy,liveId,std::move(dependencies)};}
+    try {retired=new RecordingState::RetiredResource{handle,destroy,std::move(dependencies)};}
     catch(...)
     {
-        if(m_nativeResourcesAlive) {destroy(*this,handle);Platform::RetireLiveObject(liveId);}
+        if(m_nativeResourcesAlive) destroy(*this,handle);
         throw;
     }
     // shared_ptr invokes this deleter even if its control-block allocation fails.
@@ -582,7 +424,6 @@ void IDevice::Track(void* handle, void (*destroy)(IDevice&, void*),
     });
     m_resources.emplace(handle,std::make_shared<ResourceRecord>(std::move(reference)));
     m_recordingResources.reset();
-    PublishLiveResources();
 }
 
 ResourceAllocationCounters IDevice::GetResourceAllocationCounters() const
@@ -599,7 +440,6 @@ void IDevice::AbandonResources()
 
 void IDevice::ReleaseResources()
 {
-    StopLiveProfiling();
     RequireOwnerThread();
     // Native destructors call this while their resource operations are still valid.
     // Cached wrappers are not user handles. Destroy them while this device is
@@ -610,7 +450,7 @@ void IDevice::ReleaseResources()
         // Releasing owners only queues preallocated retirement nodes; drain after detaching all lists.
         commands->m_references.clear();
         commands->m_referenceHandles.clear();
-        commands->m_liveDeferred->ClearTrackedHandles();
+        commands->m_recordingCache->ClearTrackedHandles();
         commands->m_sharedReferences.reset();
         commands->m_owner = nullptr;
     }
@@ -662,20 +502,14 @@ ICommandList* IDevice::AcquireCommandList()
     std::unique_ptr<ICommandList, decltype(rollback)> owner(cached?cached:ICommandList::CreateRecorded(), rollback);
     auto* commands = owner.get();
     commands->m_owner = this;
-    if(auto* live=GetLiveState())
-    {
-        commands->m_liveDeferred->m_livePosition={Platform::RegisterLiveObject(commands,
-            {Platform::LiveObjectKind::CommandList,live->device,Platform::GetLiveContext().owner,0,0,"Command list"}),cached?0u:1u,0};
-    }
     m_userCommands.insert(commands);
     m_recordedCommands.insert(commands);
     if(cached)
     {
         // Reset is still the single initialization path, including state maps,
-        // references, frame generation and profiling contexts. Native lists are
+        // references and frame generation. Native lists are
         // never put in this cache and retain their existing fence-owned pools.
         commands->m_uploadPageReuse=commands->m_uploadSuballocation=true;
-        commands->m_liveDeferred->m_liveReplayQuery=nullptr;commands->m_liveDeferred->m_liveFirstQuery=0;
         // Completion was checked by this same device owner above; do not poll
         // the native fence a second time inside ResetCommandList.
         commands->m_completion=0;
@@ -687,11 +521,7 @@ ICommandList* IDevice::AcquireCommandList()
             m_recording->reportedReuse=true;
         }
     }
-    else
-    {
-        BeginLiveRecording(*commands);
-        CaptureRecordingLookup(*commands);
-    }
+    else CaptureRecordingLookup(*commands);
     return owner.release();
 }
 
@@ -716,8 +546,6 @@ TextureHandle IDevice::GetBackBuffer()
             m_resourceStates.erase(stateKey);
             throw;
         }
-        if(auto* live=GetLiveState())Platform::RegisterLiveObject(texture,
-            {Platform::LiveObjectKind::Texture,live->device,live->device,0,0,"Swapchain image (borrowed)"});
     }
     return texture;
 }
@@ -744,22 +572,16 @@ bool IDevice::IsComplete(FenceHandle completion)
     RequireOwnerThread();
     const bool complete=completion.m_device==this && completion.m_value && completion.m_value<=GetCompletedSubmissionNative();
     DrainRetiredResources();
-    PumpLiveWork();
     return complete;
 }
 bool IDevice::Wait(FenceHandle completion,uint64_t timeoutNanoseconds)
 {
-    auto* live=GetLiveState();
-    Platform::LiveFrameScope frame(live?live->device:0,live?live->device:0);
-    LiveRhiScope scope(Platform::LiveEventKind::Wait,Platform::LiveStage::Submit,"Wait fence");
-    frame.SetOutcome(Platform::LiveOutcome::Failed);
-    scope.event.operations=1;scope.event.submission=GetLiveSubmissionId(completion);
-    scope.event.outcome=Platform::LiveOutcome::Failed;
+    DY_PROFILE_CPU_ZONE_NAMED("Wait fence");
     if(completion.m_device!=this || !completion.m_value) return false;
     const auto start=std::chrono::steady_clock::now();
     do
     {
-        if(IsComplete(completion)) {scope.event.outcome=Platform::LiveOutcome::Completed;frame.SetOutcome(scope.event.outcome);return true;}
+        if(IsComplete(completion)) return true;
         if(IsLost()) return false;
         if(timeoutNanoseconds==0) return false;
         std::this_thread::sleep_for(std::chrono::microseconds(100));
@@ -773,26 +595,22 @@ bool IDevice::ResetCommandList(ICommandList* commands)
     RequireOwnerThread();
     if(!commands || !m_userCommands.count(commands) ||
         (commands->m_completion && commands->m_completion>GetCompletedSubmissionNative())) return false;
-    commands->FinishLiveRecording(commands->m_recordingFailed?Platform::LiveOutcome::Failed:Platform::LiveOutcome::Discarded,true);
+    commands->m_recordingCache->ClearRecordingLookup();
     if(commands->m_preparedNative)
     {
         DiscardCommandListNative(commands->m_preparedNative);
         commands->m_preparedNative = nullptr;
     }
-    DiscardLivePrepared(commands,Platform::LiveOutcome::Discarded);
     commands->m_commands.clear();
     commands->m_commandBytes.clear();
     commands->m_closedStates.clear();commands->m_stateSummaryValid=true;
     commands->m_requiredResourceSets.clear();
-    commands->m_liveDeferred->ClearRecentStates();
-    commands->m_liveDeferred->inlineConstants.Reset(0);
-#ifdef DY_LIVE_PROFILING_ENABLED
-    commands->m_liveDeferred->objectIds.clear();
-#endif
+    commands->m_recordingCache->ClearRecentStates();
+    commands->m_recordingCache->inlineConstants.Reset(0);
     commands->m_references.clear();
     commands->m_referenceHandles.clear();
     commands->m_sharedReferences.reset();
-    commands->m_liveDeferred->ClearTrackedHandles();
+    commands->m_recordingCache->ClearTrackedHandles();
     commands->m_recordingClosed=commands->m_recordingFailed=false;
     commands->m_debugEventDepth=0;
     commands->m_rendering=commands->m_viewport=commands->m_scissor=false;
@@ -807,12 +625,7 @@ bool IDevice::ResetCommandList(ICommandList* commands)
     commands->m_depthStencilFormat=Format::Unknown;
     commands->m_depthStencilState=ResourceState::Undefined;
     commands->m_completion=commands->m_imageGeneration=0;
-    if(commands->m_liveDeferred->m_livePosition.commandList)++commands->m_liveDeferred->m_livePosition.generation;
-    commands->m_liveDeferred->m_livePosition.index=0;
-    commands->m_liveDeferred->m_liveContext={};commands->m_liveDeferred->m_liveExecutionContext={};commands->m_liveDeferred->m_liveRecordFrame={};
-    commands->m_liveDeferred->m_liveInExecution=commands->m_liveDeferred->m_liveSubmitted=commands->m_liveDeferred->m_liveTerminal=false;
-    commands->m_liveDeferred->m_liveCommandBeginNs=0;commands->m_liveDeferred->m_livePreviousEvent=0;commands->DiscardLiveDeferred();
-    BeginLiveRecording(*commands);
+    commands->m_recordingCache->ClearRecordingLookup();
     CaptureRecordingLookup(*commands);
     return true;
 }
@@ -840,21 +653,15 @@ void IDevice::DestroyCommandList(ICommandList* commands)
         {
             // Release the same CPU owners/closures as deletion, without freeing
             // their payload capacity. Native submissions already own GPU leases.
-            commands->FinishLiveRecording(Platform::LiveOutcome::Discarded,true);
-            DiscardLivePrepared(commands,Platform::LiveOutcome::Discarded);
-            commands->DiscardLiveDeferred();
-            Platform::RetireLiveObject(commands->m_liveDeferred->m_livePosition.commandList);
-            commands->m_liveDeferred->m_livePosition={};
+            commands->m_recordingCache->ClearRecordingLookup();
+            commands->m_recordingCache->ClearRecordingLookup();
             commands->m_commands.clear();commands->m_commandBytes.clear();
             commands->m_requiredResourceSets.clear();
             commands->m_closedStates.clear();commands->m_stateSummaryValid=true;
-            commands->m_liveDeferred->ClearRecentStates();
+            commands->m_recordingCache->ClearRecentStates();
             commands->m_references.clear();commands->m_referenceHandles.clear();commands->m_sharedReferences.reset();
-            commands->m_liveDeferred->ClearTrackedHandles();
+            commands->m_recordingCache->ClearTrackedHandles();
             commands->m_vertexBuffers.clear();commands->m_colorFormats.clear();
-#ifdef DY_LIVE_PROFILING_ENABLED
-            commands->m_liveDeferred->objectIds.clear();
-#endif
             m_userCommands.erase(commands);
             try
             {
@@ -881,7 +688,7 @@ bool IDevice::PrepareCommandLists(ICommandList* const* commands, uint32_t count,
     const auto discard = [&] {
         RequireOwnerThread();
         for(const auto& item : work)
-        {DiscardCommandListNative(item.native);DiscardLivePrepared(item.source,Platform::LiveOutcome::Failed);}
+        DiscardCommandListNative(item.native);
     };
     try
     {
@@ -911,30 +718,13 @@ bool IDevice::PrepareCommandLists(ICommandList* const* commands, uint32_t count,
                 // Native replay calls *Native directly; only the shared owners
                 // are needed here, not the logical recorder's Track lookup index.
                 native->m_sharedReferences = commands[i]->m_sharedReferences;
-                const auto slot=ReserveLiveQuery(commands[i]);
-                if(slot!=UINT32_MAX&&m_live)
-                {
-                    try
-                    {
-                        native->m_references.push_back(Reference(m_live->query));
-                        native->m_liveDeferred->m_liveReplayQuery=m_live->query;native->m_liveDeferred->m_liveFirstQuery=slot*2;
-                    }
-                    catch(...){DiscardLivePrepared(commands[i],Platform::LiveOutcome::Skipped);}
-                }
             }
         }
         if(work.empty())return true;
-        LiveExecutionScope execution(*this,commands,count);
-        const auto callerContext=Platform::GetLiveContext();
         std::vector<uint8_t> recorded(work.size(), 0);
         const auto record = [&](uint32_t i) {
-            Platform::LiveContextScope context(work[i].source->m_liveDeferred->m_liveExecutionContext.frame.frame?
-                work[i].source->m_liveDeferred->m_liveExecutionContext:callerContext);
-            LiveRhiScope scope(Platform::LiveEventKind::NativeTranslation,Platform::LiveStage::NativeTranslate,"Native replay");
-            scope.event.command=work[i].source->m_liveDeferred->m_livePosition;scope.event.operations=1;
-            scope.event.outcome=Platform::LiveOutcome::Failed;
+            DY_PROFILE_CPU_ZONE_NAMED("Native replay");
             recorded[i] = work[i].native->ReplayNative(work[i].source->m_commands);
-            scope.event.outcome=recorded[i]?Platform::LiveOutcome::Observed:Platform::LiveOutcome::Failed;
         };
         RecordParallel(static_cast<uint32_t>(work.size()), threadCount, record);
         for(auto success : recorded)
@@ -945,7 +735,6 @@ bool IDevice::PrepareCommandLists(ICommandList* const* commands, uint32_t count,
                 return false;
             }
         for(const auto& item : work) item.source->m_preparedNative = item.native;
-        execution.outcome=Platform::LiveOutcome::Observed;
         return true;
     }
     catch(...) { discard(); throw; }
@@ -954,16 +743,8 @@ bool IDevice::PrepareCommandLists(ICommandList* const* commands, uint32_t count,
 bool IDevice::Submit(ICommandList** commands, uint32_t count)
 {
     RequireOwnerThread();
-    LiveExecutionScope execution(*this,commands,count);
-    Platform::LiveContextScope context(commands&&count&&commands[0]&&m_userCommands.count(commands[0])?
-        commands[0]->m_liveDeferred->m_liveExecutionContext:Platform::GetLiveContext());
-    LiveRhiScope scope(Platform::LiveEventKind::CpuWork,Platform::LiveStage::Submit,"Validate + native submit");
-    scope.event.outcome=Platform::LiveOutcome::Failed;
+    DY_PROFILE_CPU_ZONE_NAMED("Validate + native submit");
     if(!commands || !count) return false;
-    for(uint32_t i=0;i<count;++i)if(commands[i]&&m_userCommands.count(commands[i]))
-    {
-        commands[i]->FlushLiveDeferred(commands[i]->m_liveDeferred->m_liveContext);
-    }
     const uint64_t completed=GetCompletedSubmissionNative();
     bool needsPreparation=false;
     for(uint32_t i=0;i<count;++i)
@@ -1031,7 +812,6 @@ bool IDevice::Submit(ICommandList** commands, uint32_t count)
     if(!submitted)
     {
         discard();
-        SubmitLiveWork(commands,count,false,0);
         ReportDiagnostic(DiagnosticSeverity::Error,"Submit: native submission failed.");
         return false;
     }
@@ -1041,8 +821,6 @@ bool IDevice::Submit(ICommandList** commands, uint32_t count)
     }
     const uint64_t completion=GetLastSubmissionNative();
     for(uint32_t i=0;i<count;++i) commands[i]->m_completion=completion;
-    SubmitLiveWork(commands,count,true,completion);
-    scope.event.outcome=execution.outcome=Platform::LiveOutcome::Submitted;
     return true;
 }
 
@@ -1056,7 +834,7 @@ BufferHandle IDevice::CreateBuffer(const BufferDesc& desc)
     Track(buffer, [](IDevice& device, void* handle) {
         device.DestroyBufferNative(static_cast<BufferHandle>(handle));
         --device.m_allocationCounters.buffers.live; ++device.m_allocationCounters.buffers.destroyed;
-    },{},Platform::LiveObjectKind::Buffer,0,desc.size);
+    });
     try { if(buffer)m_resourceStates[{reinterpret_cast<uintptr_t>(buffer),0,0}]=desc.initialState; }
     catch(...) { UnregisterResource(buffer); throw; }
     return buffer;
@@ -1077,7 +855,7 @@ TextureHandle IDevice::CreateTexture(const TextureDesc& desc)
     Track(texture, [](IDevice& device, void* handle) {
         device.DestroyTextureNative(static_cast<TextureHandle>(handle));
         --device.m_allocationCounters.textures.live; ++device.m_allocationCounters.textures.destroyed;
-    },{},Platform::LiveObjectKind::Texture);
+    });
     try
     {
         if(texture)for(uint32_t layer=0;layer<desc.depthOrArraySize;++layer)for(uint32_t mip=0;mip<desc.mipLevels;++mip)
@@ -1098,8 +876,7 @@ ShaderHandle IDevice::CreateShader(const ShaderDesc& desc)
         !desc.binary || !desc.binarySize || !desc.entryPoint || !*desc.entryPoint) return nullptr;
     auto* shader = CreateShaderNative(desc);
     if(!shader) ReportDiagnostic(DiagnosticSeverity::Error,"CreateShader: native shader creation failed; no substitute shader was selected.");
-    Track(shader, [](IDevice& device, void* handle) { device.DestroyShaderNative(static_cast<ShaderHandle>(handle)); },
-        {},Platform::LiveObjectKind::Shader,0,desc.binarySize,LiveShaderStage(desc.stage));
+    Track(shader, [](IDevice& device, void* handle) { device.DestroyShaderNative(static_cast<ShaderHandle>(handle)); });
     return shader;
 }
 
@@ -1122,7 +899,7 @@ PipelineHandle IDevice::CreateComputePipeline(const ComputePipelineDesc& desc)
     Track(pipeline,[](IDevice& device,void* handle){
         device.DestroyPipelineNative(static_cast<PipelineHandle>(handle));
         --device.m_allocationCounters.pipelines.live; ++device.m_allocationCounters.pipelines.destroyed;
-    },std::move(dependencies),Platform::LiveObjectKind::Pipeline,0,0,"Compute pipeline; stages=Compute");
+    },std::move(dependencies));
     return pipeline;
 }
 
@@ -1153,12 +930,10 @@ PipelineHandle IDevice::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
         pipeline->m_requiresDepthWrite=desc.depthStencil.depthWriteEnabled||MayWriteStencil(desc.depthStencil);
     }
     if(pipeline) { ++m_allocationCounters.pipelines.live; ++m_allocationCounters.pipelines.created; }
-    char description[192];std::snprintf(description,sizeof(description),"Graphics pipeline; topology=%s; stages=Vertex%s%s%s; patchControlPoints=%u",
-        LiveTopology(desc.topology),desc.hullShader?",Hull":"",desc.domainShader?",Domain":"",desc.fragmentShader?",Fragment":"",desc.patchControlPoints);
     Track(pipeline, [](IDevice& device, void* handle) {
         device.DestroyPipelineNative(static_cast<PipelineHandle>(handle));
         --device.m_allocationCounters.pipelines.live; ++device.m_allocationCounters.pipelines.destroyed;
-    }, std::move(dependencies),Platform::LiveObjectKind::Pipeline,0,0,description);
+    }, std::move(dependencies));
     return pipeline;
 }
 
@@ -1185,7 +960,7 @@ PipelineHandle IDevice::CreateMeshPipeline(const MeshPipelineDesc& desc)
     Track(pipeline, [](IDevice& device, void* handle) {
         device.DestroyPipelineNative(static_cast<PipelineHandle>(handle));
         --device.m_allocationCounters.pipelines.live; ++device.m_allocationCounters.pipelines.destroyed;
-    }, std::move(dependencies),Platform::LiveObjectKind::Pipeline,0,0,desc.fragmentShader?"Mesh pipeline; stages=Mesh,Fragment":"Mesh pipeline; stages=Mesh");
+    }, std::move(dependencies));
     return pipeline;
 }
 
@@ -1231,19 +1006,19 @@ ResourceSetHandle IDevice::CreateResourceSet(const ResourceSetDesc& desc)
     auto* resources = CreateResourceSetNative(desc);
     if(!resources) ReportDiagnostic(DiagnosticSeverity::Error,"CreateResourceSet: native binding constraints or allocation prevented creation; no substitute resource was bound.");
     Track(resources, [](IDevice& device, void* handle) { device.DestroyResourceSetNative(static_cast<ResourceSetHandle>(handle)); },
-        std::move(dependencies),Platform::LiveObjectKind::ResourceSet,desc.bindingCount);
+        std::move(dependencies));
     return resources;
 }
 
-void IDevice::DestroyBuffer(BufferHandle handle) { RequireOwnerThread(); RecordLiveRelease(handle);UnregisterResource(handle); }
+void IDevice::DestroyBuffer(BufferHandle handle) { RequireOwnerThread(); UnregisterResource(handle); }
 void IDevice::DestroyTexture(TextureHandle handle)
 {
     RequireOwnerThread();
-    if(!m_borrowedTextures.count(handle)) {RecordLiveRelease(handle);UnregisterResource(handle);}
+    if(!m_borrowedTextures.count(handle)) {UnregisterResource(handle);}
 }
-void IDevice::DestroyShader(ShaderHandle handle) { RequireOwnerThread(); RecordLiveRelease(handle);UnregisterResource(handle); }
-void IDevice::DestroyPipeline(PipelineHandle handle) { RequireOwnerThread(); RecordLiveRelease(handle);UnregisterResource(handle); }
-void IDevice::DestroyResourceSet(ResourceSetHandle handle) { RequireOwnerThread(); RecordLiveRelease(handle);UnregisterResource(handle); }
+void IDevice::DestroyShader(ShaderHandle handle) { RequireOwnerThread(); UnregisterResource(handle); }
+void IDevice::DestroyPipeline(PipelineHandle handle) { RequireOwnerThread(); UnregisterResource(handle); }
+void IDevice::DestroyResourceSet(ResourceSetHandle handle) { RequireOwnerThread(); UnregisterResource(handle); }
 
 bool IDevice::UpdateBuffer(ICommandList& commands, BufferHandle buffer, uint32_t offset, const void* data, uint32_t size)
 try
@@ -1276,8 +1051,6 @@ try
             offset,size,buffer->GetDesc().size);
         return false;
     });
-    commands.RecordLiveCommand(Platform::LiveCommandKind::Upload,{offset,size},buffer,0,size,1,
-        Platform::LiveEventKind::Upload,offset==0&&size==buffer->GetDesc().size);
     return true;
 }
 catch(...) { commands.m_recordingFailed=true; throw; }
@@ -1318,8 +1091,6 @@ try
             mip,layer,size,rowPitch,slicePitch);
         return false;
     });
-    commands.RecordLiveCommand(Platform::LiveCommandKind::Upload,{mip,layer,size,rowPitch,slicePitch},texture,0,size,1,
-        Platform::LiveEventKind::Upload,texture->GetDesc().mipLevels==1&&texture->GetDesc().depthOrArraySize==1);
     return true;
 }
 catch(...) { commands.m_recordingFailed=true; throw; }
@@ -1327,16 +1098,8 @@ catch(...) { commands.m_recordingFailed=true; throw; }
 bool IDevice::ReadTexture(TextureHandle texture, TextureReadback& result)
 {
     RequireOwnerThread();
-    auto* live=GetLiveState();
-    Platform::LiveFrameScope frame(live?live->device:0,live?live->device:0);
-    LiveRhiScope scope(Platform::LiveEventKind::CpuWork,Platform::LiveStage::Output,"Read texture");
-    frame.SetOutcome(Platform::LiveOutcome::Failed);
-    scope.event.resource=Platform::FindLiveObject(texture);scope.event.operations=1;
-    scope.event.outcome=Platform::LiveOutcome::Failed;
-    if(!Reference(texture)){frame.SetOutcome(scope.event.outcome);return false;}
-    const bool ready=ReadTextureNative(texture,result);
-    scope.event.outcome=ready?Platform::LiveOutcome::Completed:Platform::LiveOutcome::Unknown;
-    if(ready)scope.event.bytes=result.pixels.size();
-    frame.SetOutcome(scope.event.outcome);return ready;
+    DY_PROFILE_CPU_ZONE_NAMED("Read texture");
+    if(!Reference(texture)) return false;
+    return ReadTextureNative(texture,result);
 }
 }
