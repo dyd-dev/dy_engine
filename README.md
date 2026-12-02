@@ -310,7 +310,6 @@ cmake --build build --config Release --target DyCanvasApp
 | `DY_EXTEND_IMGUI` | `OFF` | 데스크톱 Dear ImGui 확장 |
 | `DY_ENABLE_SIMD` | `ON` | 지원 CPU에서 SIMD 수학 경로 사용 |
 | `DY_ENABLE_TRACY` | `ON` | Tracy 계측과 연결 어댑터 |
-| `DY_ENABLE_LIVE_PROFILING` | `OFF` | 실행 진단 수집 |
 | `DY_ENABLE_RENDERDOC` | `OFF` | RenderDoc 캡처 연동. Metal에서는 사용 불가 |
 | `DY_BUILD_CONFORMANCE_TESTS` | `OFF` | 회귀·계약 검사 타깃과 CTest 등록 |
 | `DY_ENABLE_SHADER_COMPILER` | `OFF` | Vulkan용 선택적 GLSL 컴파일러 내장. CMake 3.27 이상 필요 |

@@ -117,11 +117,6 @@
               "Tracy 계측과 dyf::Tracy 어댑터를 빌드합니다. 앱의 연동에는 해당 어댑터 타깃을 링크합니다."
             ],
             [
-              "DY_ENABLE_LIVE_PROFILING",
-              "OFF",
-              "엔진 내부의 실시간 실행 진단 수집을 활성화합니다. Tracy 연동과 별도로 설정합니다."
-            ],
-            [
               "DY_ENABLE_RENDERDOC",
               "OFF",
               "RenderDoc 어댑터를 빌드합니다. Apple에서는 사용할 수 없으며 D3D12와 함께 사용하려면 MSVC가 필요합니다."
